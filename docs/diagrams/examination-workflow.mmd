@@ -1,0 +1,6 @@
+flowchart TD
+  Config[Exam configuration] --> Marks[Mark entry]
+  Marks --> Moderate[Moderation]
+  Moderate --> Approve[Approval]
+  Approve --> Publish[Immutable publication]
+  Publish --> Revision[Controlled revision]

@@ -1,0 +1,18 @@
+backlog_id,phase,feature_id,title,priority,dependencies,efficiency_solo,weeks_team
+BL-001,0,TENANT-001,Architecture and tenant threat model,P0,,2,1
+BL-002,1,TENANT-002,PostgreSQL RLS tenant context,P0,BL-001,3,1
+BL-003,1,AUTH-001,OIDC identity and membership,P0,BL-001,3,1
+BL-004,1,PERM-001,Permission matrix enforcement,P0,BL-003,3,1
+BL-005,1,AUDIT-001,Audit event pipeline,P0,BL-002,2,1
+BL-006,2,SIS-001,Academic configuration,P1,BL-002,3,1
+BL-007,2,SIS-003,Student and enrollment,P1,BL-006,4,2
+BL-008,2,ADM-001,Admission pipeline,P1,BL-007,4,2
+BL-009,3,ATT-001,Attendance,P1,BL-007,3,1
+BL-010,3,EXAM-001,Marks and result publication,P1,BL-006,5,2
+BL-011,3,FIN-001,Fee invoice receipt reversal,P1,BL-004,5,2
+BL-012,6,FIN-002,Double-entry ledger,P1,BL-011,4,2
+BL-013,6,HRM-001,HR and payroll,P1,BL-012,6,3
+BL-014,5,UNI-001,University structure,P2,BL-006,4,2
+BL-015,5,UNI-002,Credits and registration,P2,BL-014,5,2
+BL-016,8,OBE-001,OBE IQAC,P2,BL-015,5,2
+BL-017,7,CMS-001,Institution CMS,P2,BL-003,4,2

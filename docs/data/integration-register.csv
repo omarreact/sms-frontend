@@ -1,0 +1,8 @@
+integration_id,name,type,tenant_configured,status,approval_required,sandbox_required
+OIDC-001,Managed or Keycloak SSO,Identity,yes,PROPOSED,yes,yes
+SMS-001,SMS provider,Notification,yes,PROPOSED,yes,yes
+EMAIL-001,Email provider,Notification,yes,PROPOSED,yes,yes
+PAY-BKASH-001,bKash,Payment,yes,PROPOSED,yes,yes
+PAY-NAGAD-001,Nagad,Payment,yes,PROPOSED,yes,yes
+LMS-001,Moodle,Learning,yes,PROPOSED,yes,yes
+GOV-001,Government reporting,Export,yes,PROPOSED,yes,yes

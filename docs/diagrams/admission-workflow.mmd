@@ -1,0 +1,7 @@
+flowchart TD
+  Apply[Application] --> Validate[Eligibility validation]
+  Validate --> Fee[Application fee]
+  Fee --> Test[Admission test]
+  Test --> Merit[Merit/waitlist]
+  Merit --> Decision[Approve/reject]
+  Decision -->|approve| Enroll[Transaction: admit + enroll]

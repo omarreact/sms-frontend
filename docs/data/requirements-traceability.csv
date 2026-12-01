@@ -1,0 +1,11 @@
+requirement_id,feature_id,api_operation,entity,permission,route,test
+REQ-TENANT-001,TENANT-001,createInstitution,Institution,tenant.manage,/admin/institutions,tenant-onboarding
+REQ-AUTH-001,AUTH-001,createSession,Identity,session.create,/login,oidc-session
+REQ-PERM-001,PERM-001,authorizeResource,Membership,permission.check,all protected routes,cross-tenant-denial
+REQ-SIS-003,SIS-003,listStudents,Student,students.read,/students,student-list-scoped
+REQ-ADM-001,ADM-001,approveApplication,Application,admissions.approve,/admissions,application-approval
+REQ-ATT-001,ATT-001,submitAttendance,AttendanceRecord,attendance.enter,/attendance,attendance-submit
+REQ-EXAM-002,EXAM-002,publishResult,OfficialResult,results.publish,/examinations/results,result-publication
+REQ-FIN-001,FIN-001,postReceipt,Receipt,fees.receipt.post,/finance/receipts,receipt-ledger
+REQ-FIN-002,FIN-002,createJournal,JournalEntry,ledger.post,/finance/ledger,balanced-journal
+REQ-CMS-001,CMS-001,publishPage,CMSPage,cms.page.publish,/cms/pages,cms-publication
