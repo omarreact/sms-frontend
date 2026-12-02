@@ -1,214 +1,291 @@
-import React, { useState, useEffect } from "react";
-import { db } from "../../firebaseConfig";
+import React, { useState, useMemo } from "react";
+import { UserCheck, ShieldAlert, CheckCircle2 } from "lucide-react";
+import { useERPStore } from "../../contexts/ERPStoreContext";
 import {
-  collection,
-  getDocs,
-  doc,
-  updateDoc,
-  getDoc,
-} from "firebase/firestore";
-import { Form, Button, Row, Col, Table } from "react-bootstrap";
+  ATTENDANCE_THRESHOLD,
+  computeCourseAttendancePercent,
+} from "../../utils/examGatekeeper";
+import StatusBadge from "../Common/StatusBadge";
 
 const AssignCourse = () => {
-  const [courses, setCourses] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [selectedCourse, setSelectedCourse] = useState("");
-  const [selectedUser, setSelectedUser] = useState("");
-  const [roleFilter, setRoleFilter] = useState("all");
-  const [selectedClass, setSelectedClass] = useState("");
-  const [selectedSection, setSelectedSection] = useState("");
+  const {
+    tenantCourses,
+    tenantUsers,
+    tenantEnrollments,
+    tenantAttendanceSessions,
+    tenantWaivers,
+    assignCourseToFaculty,
+    grantAttendanceWaiver,
+  } = useERPStore();
 
-  // Fetch courses from Firestore
-  const fetchCourses = async () => {
-    const querySnapshot = await getDocs(collection(db, "courses"));
-    const courseList = querySnapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }));
-    setCourses(courseList);
-  };
+  const facultyList = useMemo(
+    () => tenantUsers.filter((u) => u.role === "teacher"),
+    [tenantUsers]
+  );
+  const students = useMemo(
+    () => tenantUsers.filter((u) => u.role === "student"),
+    [tenantUsers]
+  );
 
-  // Fetch users from Firestore
-  const fetchUsers = async () => {
-    const querySnapshot = await getDocs(collection(db, "users"));
-    const userList = querySnapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }));
-    setUsers(userList);
-  };
+  const [selectedCourseId, setSelectedCourseId] = useState(
+    tenantCourses[0]?.id || ""
+  );
+  const [selectedFacultyId, setSelectedFacultyId] = useState(
+    facultyList[0]?.id || ""
+  );
+  const [section, setSection] = useState("A");
+  const [feedback, setFeedback] = useState("");
+  const [waiverReason, setWaiverReason] = useState(
+    "Verified Medical Leave (CMH / DMCH Certificate)"
+  );
 
-  useEffect(() => {
-    fetchCourses();
-    fetchUsers();
-  }, []);
-
-  // Handle role filter
-  const handleRoleFilter = (e) => {
-    setRoleFilter(e.target.value);
-  };
-
-  // Handle course assignment
-  const handleAssignCourse = async (e) => {
-    e.preventDefault();
-    if (
-      !selectedCourse ||
-      !selectedUser ||
-      !selectedClass ||
-      !selectedSection
-    ) {
-      alert("Please select a course, user, class, and section.");
-      return;
-    }
-
-    try {
-      const userRef = doc(db, "users", selectedUser);
-      const userDoc = await getDoc(userRef);
-      const userData = userDoc.data();
-      const newAssignment = {
-        courseId: selectedCourse,
-        class: selectedClass,
-        section: selectedSection,
-      };
-      const updatedAssignments = userData.assignedCourses
-        ? [...userData.assignedCourses, newAssignment]
-        : [newAssignment];
-
-      await updateDoc(userRef, {
-        assignedCourses: updatedAssignments,
-      });
-
-      // Update the users state to reflect the changes instantly
-      setUsers((prevUsers) =>
-        prevUsers.map((user) =>
-          user.id === selectedUser
-            ? {
-                ...user,
-                assignedCourses: updatedAssignments,
-              }
-            : user
-        )
+  // Find all enrollments currently below 75% attendance
+  const shortageList = useMemo(() => {
+    const items = [];
+    tenantEnrollments.forEach((enr) => {
+      const student = students.find((s) => s.id === enr.studentId);
+      const course = tenantCourses.find((c) => c.id === enr.courseId);
+      if (!student || !course) return;
+      const sessions = tenantAttendanceSessions.filter(
+        (s) => s.courseId === course.id
       );
+      const stats = computeCourseAttendancePercent(sessions, student.id);
+      if (stats.percent < ATTENDANCE_THRESHOLD) {
+        const waiver = tenantWaivers.find(
+          (w) => w.studentId === student.id && w.courseId === course.id
+        );
+        items.push({
+          student,
+          course,
+          stats,
+          waiver,
+        });
+      }
+    });
+    return items;
+  }, [
+    tenantEnrollments,
+    students,
+    tenantCourses,
+    tenantAttendanceSessions,
+    tenantWaivers,
+  ]);
 
-      alert("Course assigned successfully!");
-    } catch (error) {
-      console.error("Error assigning course:", error);
-    }
+  const handleAssign = (e) => {
+    e.preventDefault();
+    if (!selectedCourseId || !selectedFacultyId) return;
+    assignCourseToFaculty(selectedCourseId, selectedFacultyId, section);
+    setFeedback("Faculty course assignment updated and recorded in audit log.");
+    setTimeout(() => setFeedback(""), 3500);
   };
 
   return (
-    <div>
-      <h3 className="text-center">Assign Course</h3>
-      <Form onSubmit={handleAssignCourse}>
-        <Row className="mb-3">
-          <Col md={6}>
-            <Form.Select
-              value={selectedCourse}
-              onChange={(e) => setSelectedCourse(e.target.value)}
+    <div className="space-y-6">
+      {/* Faculty Assignment Form */}
+      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">
+            Faculty Course Assignment
+          </h2>
+          <p className="text-xs text-slate-500">
+            Assign courses and sections to teaching faculty for the active term
+          </p>
+        </div>
+
+        {feedback && (
+          <div className="flex items-center gap-2 p-3 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            {feedback}
+          </div>
+        )}
+
+        <form
+          onSubmit={handleAssign}
+          className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
+        >
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Course
+            </label>
+            <select
+              value={selectedCourseId}
+              onChange={(e) => setSelectedCourseId(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
             >
-              <option value="">Select Course</option>
-              {courses.map((course) => (
-                <option key={course.id} value={course.id}>
-                  {course.courseName}
+              {tenantCourses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.courseCode} — {c.courseName}
                 </option>
               ))}
-            </Form.Select>
-          </Col>
-          <Col md={6}>
-            <Form.Select value={roleFilter} onChange={handleRoleFilter}>
-              <option value="all">All Roles</option>
-              <option value="student">Students</option>
-              <option value="teacher">Teachers</option>
-            </Form.Select>
-          </Col>
-        </Row>
-        <Row className="mb-3">
-          <Col md={6}>
-            <Form.Select
-              value={selectedClass}
-              onChange={(e) => setSelectedClass(e.target.value)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Assign Faculty Member
+            </label>
+            <select
+              value={selectedFacultyId}
+              onChange={(e) => setSelectedFacultyId(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
             >
-              <option value="">Select Class</option>
-              {/* Add class options here */}
-              <option value="Class 1">Class 1</option>
-              <option value="Class 2">Class 2</option>
-              {/* Add more classes as needed */}
-            </Form.Select>
-          </Col>
-          <Col md={6}>
-            <Form.Select
-              value={selectedSection}
-              onChange={(e) => setSelectedSection(e.target.value)}
+              {facultyList.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name} ({f.department})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Section
+            </label>
+            <select
+              value={section}
+              onChange={(e) => setSection(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
             >
-              <option value="">Select Section</option>
-              {/* Add section options here */}
-              <option value="A">A</option>
-              <option value="B">B</option>
-              {/* Add more sections as needed */}
-            </Form.Select>
-          </Col>
-        </Row>
-        <Row className="mb-3">
-          <Col md={12}>
-            <Form.Select
-              value={selectedUser}
-              onChange={(e) => setSelectedUser(e.target.value)}
-            >
-              <option value="">Select User</option>
-              {users
-                .filter((user) =>
-                  roleFilter === "all" ? true : user.role === roleFilter
-                )
-                .map((user) => (
-                  <option key={user.id} value={user.id}>
-                    {user.firstName} {user.lastName} ({user.role})
-                  </option>
-                ))}
-            </Form.Select>
-          </Col>
-        </Row>
-        <Button variant="primary" type="submit">
-          Assign Course
-        </Button>
-      </Form>
+              <option value="A">Section A</option>
+              <option value="B">Section B</option>
+              <option value="C">Section C</option>
+            </select>
+          </div>
+          <button
+            type="submit"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap"
+          >
+            <UserCheck className="w-4 h-4" />
+            Assign Course
+          </button>
+        </form>
 
-      <h3 className="text-center mt-5">Assigned Courses</h3>
-      <Table striped bordered hover responsive>
-        <thead>
-          <tr>
-            <th>User</th>
-            <th>Assigned Courses</th>
-          </tr>
-        </thead>
-        <tbody>
-          {users
-            .filter(
-              (user) => user.assignedCourses && user.assignedCourses.length > 0
-            )
-            .map((user) => (
-              <tr key={user.id}>
-                <td>
-                  {user.firstName} {user.lastName} ({user.role})
-                </td>
-                <td>
-                  <ul>
-                    {user.assignedCourses.map((assignment, index) => {
-                      const assignedCourse = courses.find(
-                        (course) => course.id === assignment.courseId
-                      );
-                      return (
-                        <li key={index}>
-                          {assignedCourse ? assignedCourse.courseName : "N/A"} -{" "}
-                          {assignment.class} - {assignment.section}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </td>
+        <div className="overflow-x-auto pt-2">
+          <table className="w-full text-sm text-left border border-slate-200 rounded">
+            <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+              <tr>
+                <th className="px-4 py-2.5">Course</th>
+                <th className="px-4 py-2.5">Department</th>
+                <th className="px-4 py-2.5">Section</th>
+                <th className="px-4 py-2.5">Assigned Faculty</th>
+                <th className="px-4 py-2.5">Schedule</th>
               </tr>
-            ))}
-        </tbody>
-      </Table>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {tenantCourses.map((course) => {
+                const faculty = facultyList.find(
+                  (f) => f.id === course.facultyId
+                );
+                return (
+                  <tr key={course.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-2.5 font-medium text-slate-900">
+                      <span className="font-mono text-xs text-slate-600 mr-2">
+                        {course.courseCode}
+                      </span>
+                      {course.courseName}
+                    </td>
+                    <td className="px-4 py-2.5 text-xs text-slate-600">
+                      {course.department}
+                    </td>
+                    <td className="px-4 py-2.5 text-xs font-mono">
+                      {course.section}
+                    </td>
+                    <td className="px-4 py-2.5 text-xs font-medium text-slate-800">
+                      {faculty ? `${faculty.name} (${faculty.designation})` : "Unassigned"}
+                    </td>
+                    <td className="px-4 py-2.5 text-xs text-slate-500">
+                      {course.schedule}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Attendance Exemption / Medical Waiver Manager */}
+      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-amber-600" />
+              Attendance Shortage Waivers (&lt;75% Exam Gate Override)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Grant documented medical or official waivers to unblock eligible examinees
+            </p>
+          </div>
+          <input
+            type="text"
+            value={waiverReason}
+            onChange={(e) => setWaiverReason(e.target.value)}
+            placeholder="Documented waiver reason..."
+            className="w-full sm:w-80 px-3 py-1.5 text-xs border border-slate-300 rounded-md"
+          />
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm text-left border border-slate-200">
+            <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+              <tr>
+                <th className="px-4 py-2.5">Student</th>
+                <th className="px-4 py-2.5">Course</th>
+                <th className="px-4 py-2.5 text-right">Attendance</th>
+                <th className="px-4 py-2.5">Gate Status</th>
+                <th className="px-4 py-2.5 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {shortageList.length === 0 ? (
+                <tr>
+                  <td colSpan="5" className="px-4 py-6 text-center text-slate-500">
+                    All enrolled students currently meet the 75% attendance requirement.
+                  </td>
+                </tr>
+              ) : (
+                shortageList.map(({ student, course, stats, waiver }) => (
+                  <tr key={`${student.id}-${course.id}`}>
+                    <td className="px-4 py-2.5">
+                      <div className="font-medium text-slate-900">{student.name}</div>
+                      <div className="text-xs font-mono text-slate-500">
+                        {student.idNumber}
+                      </div>
+                    </td>
+                    <td className="px-4 py-2.5 text-xs">
+                      <span className="font-mono font-semibold">{course.courseCode}</span>{" "}
+                      · {course.courseName}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-rose-700 font-semibold">
+                      {stats.percent}% ({stats.attended}/{stats.total})
+                    </td>
+                    <td className="px-4 py-2.5">
+                      {waiver ? (
+                        <StatusBadge status="Waived" label="Waived by Admin" />
+                      ) : (
+                        <StatusBadge status="Blocked" label="Below 75%" />
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      {waiver ? (
+                        <span className="text-xs text-slate-500">{waiver.reason}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            grantAttendanceWaiver(student.id, course.id, waiverReason)
+                          }
+                          className="px-3 py-1 text-xs font-medium text-white bg-emerald-700 rounded hover:bg-emerald-800 whitespace-nowrap"
+                        >
+                          Grant Medical Waiver
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 };

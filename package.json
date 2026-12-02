@@ -4,12 +4,16 @@
   "private": true,
   "homepage": "https://omarreact.github.io/sms-frontend",
   "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "bootstrap": "^5.3.9",
     "firebase": "^13.4.0",
+    "lucide-react": "^1.85.0",
     "react": "^19.3.1",
     "react-bootstrap": "^2.10.10",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7"
+    "react-router-dom": "^7.18.7",
+    "recharts": "^3.11.3",
+    "tailwindcss": "^4.3.5"
   },
   "scripts": {
     "start": "vite --host 0.0.0.0 --port 3000",
