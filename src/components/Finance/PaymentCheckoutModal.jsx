@@ -383,7 +383,7 @@ const PaymentCheckoutModal = ({
                     required
                   />
                 </div>
-                <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Demo payment request only. Never enter or share your wallet PIN or OTP here. This form does not initiate a bKash, Nagad, or Rocket payment.</p></div>
+                <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Demo payment request only. Never enter or share your wallet PIN or OTP here. This form does not initiate a bKash, Nagad, or Rocket payment.</p>
               </div>
             ) : (
               <div>
