@@ -1507,12 +1507,8 @@ export const ERPStoreProvider = ({ children }) => {
   }) => {
     const txnId = generateTransactionId(channel);
     const paymentId = `led-pay-${Date.now()}`;
-    const isStaffActor =
-      isBootstrappedAdmin || ["admin", "accounts"].includes(state.activeRole);
-    // In Live Cloud Mode, student-submitted payments start Pending Verification until Accounts confirms.
-    const autoReconciled = sandboxMode
-      ? channel !== "Bank Challan"
-      : isStaffActor && channel !== "Bank Challan";
+    // Live payments are claims only; no client role or UI can mark a payment as settled.
+    const autoReconciled = sandboxMode && channel !== "Bank Challan";
 
     const paymentEntry = {
       id: paymentId,
@@ -1566,7 +1562,7 @@ export const ERPStoreProvider = ({ children }) => {
     if (walletNumber) {
       payload.walletNumber = clampString(walletNumber, 32);
     }
-    writeTenantDoc(activeTenantId, "transactions", paymentId, payload);
+    await writeTenantDoc(activeTenantId, "transactions", paymentId, payload);
     writeLiveAuditLog(
       "PAYMENT_RECORDED",
       `Submitted ৳${Number(amount).toLocaleString()} via ${channel} (${txnId}) [${autoReconciled ? "Reconciled" : "Pending Verification"}]`
