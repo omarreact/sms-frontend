@@ -42,11 +42,10 @@ const UserList = () => {
   const handleSearch = (e) => {
     const searchValue = e.target.value.toLowerCase();
     setSearchTerm(searchValue);
-    const filtered = users.filter(
-      (user) =>
-        user.firstName.toLowerCase().includes(searchValue) ||
-        user.lastName.toLowerCase().includes(searchValue) ||
-        user.email.toLowerCase().includes(searchValue)
+    const filtered = users.filter((user) =>
+      [user.firstName, user.lastName, user.email]
+        .filter(Boolean)
+        .some((value) => value.toLowerCase().includes(searchValue))
     );
     setFilteredUsers(filtered);
   };

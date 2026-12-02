@@ -58,18 +58,12 @@ const Login = () => {
       if (userDoc.exists()) {
         const userData = userDoc.data();
         const userRole = userData.role;
-
-        // Navigate based on the user role
-        if (userRole === "admin") {
-          navigate("/admin-dashboard");
-        } else if (userRole === "teacher") {
-          navigate("/teacher-dashboard");
-        } else if (userRole === "student") {
-          navigate("/student-dashboard");
-        } else if (userRole === "accounts") {
-          navigate("/accounts-dashboard");
+        if (
+          ["admin", "teacher", "student", "accounts"].includes(userRole)
+        ) {
+          navigate("/dashboard");
         } else {
-          navigate("/general-dashboard"); // Default route
+          setError("Your account has no valid dashboard role.");
         }
       } else {
         setError("User role not found!");
