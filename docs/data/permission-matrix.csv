@@ -1,0 +1,16 @@
+role,permission,tenant_scope,campus_scope,resource_scope,approval_required
+institution_admin,users.manage,own tenant,all,tenant,yes
+institution_admin,students.manage,own tenant,assigned/all,tenant/campus,yes
+registrar,students.manage,own tenant,assigned/all,student/enrollment,yes
+registrar,admissions.approve,own tenant,assigned/all,application,yes
+exam_controller,examinations.manage,own tenant,assigned/all,exam,yes
+exam_controller,marks.moderate,own tenant,assigned/all,exam/component,yes
+exam_controller,results.publish,own tenant,assigned/all,official result,yes
+teacher,attendance.enter,own tenant,assigned,assigned course,yes
+teacher,marks.enter,own tenant,assigned,assigned course,yes
+accountant,fees.invoice.create,own tenant,assigned/all,invoice,yes
+accountant,fees.receipt.post,own tenant,assigned/all,receipt,yes
+accountant,fees.reverse,own tenant,assigned/all,transaction,yes
+auditor,read.all,own tenant,assigned/all,approved resources,no
+student,profile.read,own tenant,own/assigned,own profile,no
+guardian,student.read,own tenant,assigned,verified relationship,no

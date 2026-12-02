@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "react-router-dom";
 
 const StudentDashboard = () => {
   return (
@@ -6,19 +7,19 @@ const StudentDashboard = () => {
       <h1>Student Dashboard</h1>
       <ul>
         <li>
-          <a href="/admission">Online Admission</a>
+          <Link to="/admission">Online Admission</Link>
         </li>
         <li>
-          <a href="/courses">Course Registration</a>
+          <Link to="/courses">Course Registration</Link>
         </li>
         <li>
-          <a href="/routine">Class Routine</a>
+          <Link to="/routine">Class Routine</Link>
         </li>
         <li>
-          <a href="/results">Exam Results</a>
+          <Link to="/results">Exam Results</Link>
         </li>
         <li>
-          <a href="/fees">Fees Payment</a>
+          <Link to="/fees">Fees Payment</Link>
         </li>
       </ul>
     </div>

@@ -1,0 +1,12 @@
+flowchart LR
+  Public[Public website visitors] --> CDN[CDN/WAF]
+  Users[ERP users] --> CDN
+  CDN --> Web[Next.js web app]
+  Web --> API[NestJS API]
+  API --> Auth[OIDC/Keycloak]
+  API --> PG[(PostgreSQL)]
+  API --> Redis[(Redis)]
+  Redis --> Workers[BullMQ workers]
+  Workers --> Storage[(S3-compatible object storage)]
+  Workers --> Providers[SMS/email/payment/LMS providers]
+  PG --> RLS[Tenant RLS context]

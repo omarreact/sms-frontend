@@ -1,0 +1,23 @@
+feature_id,feature_name,module,priority,status,source_document
+TENANT-001,Institution onboarding,Platform,P0,DRAFT,docs/05-FUNCTIONAL-SPECIFICATIONS.md
+TENANT-002,Tenant isolation,Platform,P0,DRAFT,docs/11-MULTI-TENANT-ARCHITECTURE.md
+AUTH-001,Secure authentication,Identity,P0,DRAFT,docs/15-SECURITY-ARCHITECTURE.md
+AUTH-002,MFA and passkeys,Identity,P1,DRAFT,docs/05-FUNCTIONAL-SPECIFICATIONS.md
+PERM-001,Server authorization,Identity,P0,DRAFT,docs/08-USER-ROLES-PERMISSIONS.md
+AUDIT-001,Audit trail,Platform,P0,DRAFT,docs/15-SECURITY-ARCHITECTURE.md
+SIS-001,Academic sessions and configuration,Academic,P1,DRAFT,docs/05-FUNCTIONAL-SPECIFICATIONS.md
+SIS-002,Campus class section configuration,Academic,P1,DRAFT,docs/05-FUNCTIONAL-SPECIFICATIONS.md
+SIS-003,Student profile and enrollment,SIS,P1,DRAFT,docs/05-FUNCTIONAL-SPECIFICATIONS.md
+ADM-001,Admission pipeline,Admission,P1,DRAFT,docs/05-FUNCTIONAL-SPECIFICATIONS.md
+ATT-001,Attendance and correction,Attendance,P1,DRAFT,docs/05-FUNCTIONAL-SPECIFICATIONS.md
+EXAM-001,Exam and marks entry,Examination,P1,DRAFT,docs/05-FUNCTIONAL-SPECIFICATIONS.md
+EXAM-002,Result approval and publication,Examination,P1,DRAFT,docs/25-ACADEMIC-GRADING-ENGINE.md
+FIN-001,Fee invoice receipt reversal,Finance,P1,DRAFT,docs/24-ACCOUNTING-ENGINE.md
+FIN-002,Double-entry ledger,Finance,P1,DRAFT,docs/24-ACCOUNTING-ENGINE.md
+HRM-001,Employee leave payroll,HR,P1,DRAFT,docs/05-FUNCTIONAL-SPECIFICATIONS.md
+UNI-001,University academic structure,University,P2,DRAFT,docs/05-FUNCTIONAL-SPECIFICATIONS.md
+UNI-002,Credit registration and prerequisites,University,P2,DRAFT,docs/05-FUNCTIONAL-SPECIFICATIONS.md
+OBE-001,OBE and IQAC,OBE,P2,DRAFT,docs/26-OBE-IQAC-ARCHITECTURE.md
+CMS-001,Institution CMS,CMS,P2,DRAFT,docs/19-SITEMAP-AND-ROUTES.md
+LMS-001,Learning content and assessment,LMS,P2,DRAFT,docs/05-FUNCTIONAL-SPECIFICATIONS.md
+LIB-001,Library circulation,Library,P2,DRAFT,docs/05-FUNCTIONAL-SPECIFICATIONS.md

@@ -1,0 +1,7 @@
+risk_id,risk,likelihood,impact,mitigation,status,owner
+R-001,Official Bangladesh rule uncertainty,high,high,Primary-source review and configurable policies,OPEN,Product
+R-002,Cross-tenant data exposure,medium,critical,RLS authorization with negative tests,OPEN,Security
+R-003,Immutable record corruption,medium,critical,Append/reversal workflows and audit,OPEN,Engineering
+R-004,Payment callback replay,medium,high,Signature and idempotency,OPEN,Finance
+R-005,Open-source license violation,medium,high,License review and no source merge,OPEN,Legal
+R-006,Scope expansion delay,high,high,Phase gates and P0/P1 priorities,OPEN,Product

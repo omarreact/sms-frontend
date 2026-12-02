@@ -1,0 +1,80 @@
+{
+  "product": "PINCODE Education ERP",
+  "researchDate": "2026-12-01",
+  "status": "IN_PROGRESS",
+  "verifiedSources": [
+    {
+      "type": "repository",
+      "name": "omarreact/sms-frontend",
+      "url": "https://github.com/omarreact/sms-frontend",
+      "commit": "672c10c",
+      "verification": "Workspace files and git metadata"
+    },
+    {
+      "type": "github_repository",
+      "name": "openeducat/openeducat_erp",
+      "url": "https://github.com/openeducat/openeducat_erp",
+      "license": "NOASSERTION / license text not verified",
+      "verification": "GitHub repository metadata"
+    },
+    {
+      "type": "github_repository",
+      "name": "frappe/education",
+      "url": "https://github.com/frappe/education",
+      "license": "NOASSERTION / license text not verified",
+      "verification": "GitHub repository metadata"
+    },
+    {
+      "type": "github_repository",
+      "name": "GibbonEdu/core",
+      "url": "https://github.com/GibbonEdu/core",
+      "license": "GPL-3.0",
+      "verification": "GitHub repository metadata"
+    },
+    {
+      "type": "github_repository",
+      "name": "OS4ED/openSIS-Classic",
+      "url": "https://github.com/OS4ED/openSIS-Classic",
+      "license": "Unverified",
+      "verification": "GitHub repository metadata"
+    },
+    {
+      "type": "github_repository",
+      "name": "moodle/moodle",
+      "url": "https://github.com/moodle/moodle",
+      "license": "GPL-3.0",
+      "verification": "GitHub repository metadata"
+    },
+    {
+      "type": "github_repository",
+      "name": "keycloak/keycloak",
+      "url": "https://github.com/keycloak/keycloak",
+      "license": "Apache-2.0",
+      "verification": "GitHub repository metadata"
+    },
+    {
+      "type": "github_repository",
+      "name": "refinedev/refine",
+      "url": "https://github.com/refinedev/refine",
+      "license": "MIT",
+      "verification": "GitHub repository metadata"
+    }
+  ],
+  "blockedSources": [
+    "https://pipilikasoft.com/",
+    "https://banbeis.gov.bd/",
+    "https://www.emis.gov.bd/",
+    "https://www.nu.ac.bd/",
+    "https://ugc.gov.bd/",
+    "https://bteb.gov.bd/"
+  ],
+  "claimsRequiringOfficialReview": [
+    "Current EIIN and institution-registration procedures",
+    "Current board reporting schemas",
+    "Current EMIS and BANBEIS submission requirements",
+    "Current GPA, fourth-subject and subject-pass rules",
+    "Current National University credit and OBE procedures",
+    "Current data-protection duties",
+    "Approved payment-gateway and bKash/Nagad integration terms"
+  ]
+}

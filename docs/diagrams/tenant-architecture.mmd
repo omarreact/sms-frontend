@@ -1,0 +1,7 @@
+flowchart TD
+  Request[API request] --> Auth[Verify OIDC identity]
+  Auth --> Membership[Resolve active tenant membership]
+  Membership --> Context[Set tenant/campus context]
+  Context --> Permission[Authorize resource permission]
+  Permission --> RLS[PostgreSQL RLS]
+  RLS --> Query[Tenant-scoped transaction]

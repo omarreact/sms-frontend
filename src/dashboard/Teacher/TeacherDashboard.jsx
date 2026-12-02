@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { db } from "../../firebaseConfig";
 import { doc, getDoc, collection, getDocs, setDoc } from "firebase/firestore";
 import { useAuth } from "../../contexts/AuthContext"; // Assuming you have an AuthContext to get the current user
@@ -125,13 +126,13 @@ const TeacherDashboard = () => {
       <h1 className="text-center">Teacher Dashboard</h1>
       <ul className="list-unstyled">
         <li>
-          <a href="/attendance">Mark Attendance</a>
+          <Link to="/attendance">Mark Attendance</Link>
         </li>
         <li>
-          <a href="/materials">Upload Notes</a>
+          <Link to="/materials">Upload Notes</Link>
         </li>
         <li>
-          <a href="/leave">Apply for Leave</a>
+          <Link to="/leave">Apply for Leave</Link>
         </li>
       </ul>
       <h2 className="text-center mt-4">Assigned Courses</h2>

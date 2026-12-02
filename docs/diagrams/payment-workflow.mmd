@@ -1,0 +1,13 @@
+sequenceDiagram
+  participant U as User
+  participant API as ERP API
+  participant P as Payment Provider
+  participant DB as PostgreSQL
+  U->>API: Create payment
+  API->>DB: Create pending transaction
+  API->>P: Create provider payment
+  P-->>U: Redirect or QR
+  U-->>P: Pay
+  P->>API: Signed callback
+  API->>API: Verify signature and replay
+  API->>DB: Transaction receipt + ledger

@@ -1,0 +1,16 @@
+{
+  "name": "PINCODE Education ERP",
+  "developer": "PINCODE IT",
+  "domain": "edu.pincodeit.com",
+  "market": "Bangladesh",
+  "baselineRepository": "omarreact/sms-frontend",
+  "planningBranch": "planning/pincode-erp-blueprint",
+  "architecture": "Custom TypeScript modular monolith",
+  "database": "PostgreSQL",
+  "languageTargets": ["Bangla", "English"],
+  "currency": "BDT",
+  "timeZone": "Asia/Dhaka",
+  "license": "UNDECIDED",
+  "deliverableRoot": "docs",
+  "planningStatus": "IN_PROGRESS"
+}

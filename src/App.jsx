@@ -29,11 +29,23 @@ const App = () => {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       if (currentUser) {
-        const userDoc = await getDoc(doc(db, "users", currentUser.uid));
-        if (userDoc.exists()) {
-          setRole(userDoc.data().role);
-          setUserDetails(userDoc.data());
+        try {
+          const userDoc = await getDoc(doc(db, "users", currentUser.uid));
+          if (userDoc.exists()) {
+            setRole(userDoc.data().role);
+            setUserDetails(userDoc.data());
+          } else {
+            setRole("");
+            setUserDetails(null);
+          }
+        } catch (error) {
+          console.error("Unable to load user profile:", error);
+          setRole("");
+          setUserDetails(null);
         }
+      } else {
+        setRole("");
+        setUserDetails(null);
       }
       setLoading(false);
     });
@@ -70,12 +82,19 @@ const App = () => {
 
           <nav className="navbar navbar-expand-lg navbar-light bg-light">
             <Link className="navbar-brand" to="/">
-              Student Management System Test
+              Student Management System
             </Link>
             <div className="collapse navbar-collapse">
               <ul className="navbar-nav ml-auto">
                 {user ? (
                   <>
+                    {role === "admin" && (
+                      <li className="nav-item">
+                        <Link className="nav-link" to="/register">
+                          Register
+                        </Link>
+                      </li>
+                    )}
                     <li className="nav-item">
                       <span className="nav-link">
                         Welcome, {userDetails?.firstName}
@@ -97,13 +116,6 @@ const App = () => {
                         Login
                       </Link>
                     </li>
-                    {user && role === "admin" && (
-                      <li className="nav-item">
-                        <Link className="nav-link" to="/register">
-                          Register
-                        </Link>
-                      </li>
-                    )}
                   </>
                 )}
               </ul>

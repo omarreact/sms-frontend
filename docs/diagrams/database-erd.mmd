@@ -1,0 +1,20 @@
+erDiagram
+  TENANT ||--o{ CAMPUS : has
+  TENANT ||--o{ MEMBERSHIP : grants
+  IDENTITY ||--o{ MEMBERSHIP : receives
+  MEMBERSHIP }o--o{ ROLE : assigned
+  ROLE }o--o{ PERMISSION : contains
+  TENANT ||--o{ STUDENT : has
+  STUDENT ||--o{ ENROLLMENT : has
+  STUDENT ||--o{ GUARDIAN_RELATIONSHIP : has
+  GUARDIAN ||--o{ GUARDIAN_RELATIONSHIP : participates
+  TENANT ||--o{ COURSE : offers
+  ENROLLMENT }o--|| COURSE : registers
+  COURSE ||--o{ EXAMINATION : includes
+  EXAMINATION ||--o{ EXAM_COMPONENT : defines
+  STUDENT ||--o{ MARK_SUBMISSION : receives
+  STUDENT ||--o{ OFFICIAL_RESULT : receives
+  OFFICIAL_RESULT ||--o{ RESULT_REVISION : revises
+  TENANT ||--o{ INVOICE : issues
+  INVOICE ||--o{ RECEIPT : settles
+  JOURNAL_ENTRY ||--o{ LEDGER_POSTING : contains

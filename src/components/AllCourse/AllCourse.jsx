@@ -90,7 +90,6 @@ const AllCourse = () => {
         fetchCourses();
       }
 
-      console.log(confirm);
     } catch (error) {
       console.error("Error deleting course:", error);
     }

@@ -1,0 +1,16 @@
+sequenceDiagram
+  participant U as User
+  participant W as Next.js
+  participant I as Identity Provider
+  participant A as NestJS API
+  participant P as PostgreSQL
+  U->>W: Sign in
+  W->>I: OIDC authorize
+  I-->>W: Authorization code
+  W->>I: Exchange code
+  I-->>W: ID + access tokens
+  W->>A: Access token
+  A->>I: Verify token
+  A->>P: Resolve membership and permissions
+  P-->>A: Tenant scopes
+  A-->>W: Authorized session context

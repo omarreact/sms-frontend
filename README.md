@@ -1,4 +1,14 @@
-# Getting Started with Create React App
+# PINCODE Education ERP
+
+This repository currently contains the original React/Firebase prototype and the PINCODE Education ERP planning blueprint.
+
+Planning status: **DRAFT** on branch `planning/pincode-erp-blueprint`.
+
+Production implementation must not start until the architecture and security blueprint is reviewed and approved.
+
+Planning entry point: [docs/00-MASTER-BLUEPRINT.md](docs/00-MASTER-BLUEPRINT.md).
+
+## Prototype startup
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
 

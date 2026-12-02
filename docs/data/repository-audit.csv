@@ -1,0 +1,9 @@
+repository,language,license_status,classification,source_sha_status,decision
+omarreact/sms-frontend,JavaScript,private repository license undecided,Baseline prototype,baseline commit 672c10c,Replace backend and migrate UI incrementally
+openeducat/openeducat_erp,HTML/Python,NOASSERTION,Unverified,unverified,No source reuse
+frappe/education,Python,NOASSERTION,Unverified,unverified,Integration evaluation only
+GibbonEdu/core,PHP,GPL-3.0,Architectural reference,unverified,No source reuse before review
+OS4ED/openSIS-Classic,PHP,Unverified,Unverified,unverified,No source reuse
+moodle/moodle,PHP,GPL-3.0,Integration candidate,unverified,Evaluate LMS integration
+keycloak/keycloak,Java,Apache-2.0,Reusable candidate,unverified,Identity candidate
+refinedev/refine,TypeScript,MIT,Reusable UI pattern,unverified,UI patterns only
