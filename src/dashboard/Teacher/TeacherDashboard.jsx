@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   BookOpen,
   ClipboardCheck,
@@ -6,10 +6,14 @@ import {
   Network,
   CheckCircle2,
   AlertTriangle,
+  CheckCheck,
+  Save,
 } from "lucide-react";
 import ERPShell from "../../components/Layout/ERPShell";
 import StatusBadge from "../../components/Common/StatusBadge";
 import { useERPStore } from "../../contexts/ERPStoreContext";
+import { useUI } from "../../contexts/UIContext";
+import { getInitials } from "../../utils/i18n";
 import {
   calculateTotalMarks,
   getGradeForMarks,
@@ -23,13 +27,7 @@ import {
   PROGRAM_OUTCOMES,
   computeCourseCOAttainment,
 } from "../../utils/obeEngine";
-
-const TEACHER_NAV = [
-  { id: "courses", label: "Assigned Courses", icon: BookOpen },
-  { id: "attendance", label: "Daily Attendance Sheet", icon: ClipboardCheck },
-  { id: "marks", label: "Marks Entry Grid", icon: FileSpreadsheet },
-  { id: "obe", label: "CO-PO Attainment", icon: Network },
-];
+import { getPortalDomainVocabulary } from "../../utils/portalConfig";
 
 const TeacherDashboard = () => {
   const {
@@ -47,8 +45,62 @@ const TeacherDashboard = () => {
     updateCoPoMatrix,
     updateAssessmentCoMap,
   } = useERPStore();
+  const { addToast } = useUI();
 
   const [activeTab, setActiveTab] = useState("attendance");
+
+  const vocab = useMemo(
+    () => getPortalDomainVocabulary(activeTenant),
+    [activeTenant]
+  );
+
+  const teacherNav = useMemo(() => {
+    const base = [
+      {
+        id: "courses",
+        label: `Assigned ${vocab.coursePlural}`,
+        icon: BookOpen,
+        group: "academics",
+      },
+      {
+        id: "attendance",
+        label: vocab.attendanceTitle,
+        icon: ClipboardCheck,
+        group: "academics",
+      },
+      {
+        id: "marks",
+        label: "Marks & Grading",
+        icon: FileSpreadsheet,
+        group: "academics",
+      },
+    ];
+    if (activeTenant.mode === "University") {
+      base.push({
+        id: "obe",
+        label: "OBE CO-PO Matrix",
+        icon: Network,
+        group: "quality",
+      });
+    }
+    return base;
+  }, [activeTenant.mode, vocab]);
+
+  const markComponents = useMemo(
+    () => [
+      { key: "quiz", label: vocab.marksCol1.replace(/\s*\(\d+\)$/, ""), max: 10, full: vocab.marksCol1 },
+      { key: "assignment", label: vocab.marksCol2.replace(/\s*\(\d+\)$/, ""), max: 10, full: vocab.marksCol2 },
+      { key: "midterm", label: vocab.marksCol3.replace(/\s*\(\d+\)$/, ""), max: 30, full: vocab.marksCol3 },
+      { key: "final", label: vocab.marksCol4.replace(/\s*\(\d+\)$/, ""), max: 50, full: vocab.marksCol4 },
+    ],
+    [vocab]
+  );
+
+  useEffect(() => {
+    if (activeTab === "obe" && activeTenant.mode !== "University") {
+      setActiveTab("attendance");
+    }
+  }, [activeTab, activeTenant.mode]);
 
   const assignedCourses = useMemo(() => {
     const mine = tenantCourses.filter((c) => c.facultyId === activeUser?.id);
@@ -91,8 +143,14 @@ const TeacherDashboard = () => {
   const [sessionDate, setSessionDate] = useState(
     new Date().toISOString().slice(0, 10)
   );
+  const [sessionTopic, setSessionTopic] = useState(
+    "Lecture & Problem Solving Workshop"
+  );
   const [draftAttendance, setDraftAttendance] = useState({});
-  const [saveNotice, setSaveNotice] = useState("");
+
+  // Marks spreadsheet input refs for Enter / ArrowDown / ArrowUp navigation
+  const gridRefs = useRef({});
+  const [invalidCell, setInvalidCell] = useState(null);
 
   useEffect(() => {
     if (!selectedCourse) return;
@@ -106,13 +164,54 @@ const TeacherDashboard = () => {
     setDraftAttendance(initial);
   }, [selectedCourse, sessionDate, tenantAttendanceSessions, enrolledRows]);
 
+  const attendanceCounts = useMemo(() => {
+    let present = 0;
+    let late = 0;
+    let absent = 0;
+    enrolledRows.forEach(({ student }) => {
+      const val = draftAttendance[student.id] || "Present";
+      if (val === "Present") present += 1;
+      else if (val === "Late") late += 1;
+      else absent += 1;
+    });
+    return { present, late, absent };
+  }, [enrolledRows, draftAttendance]);
+
+  const handleMarkAllPresent = () => {
+    const next = {};
+    enrolledRows.forEach(({ student }) => {
+      next[student.id] = "Present";
+    });
+    setDraftAttendance(next);
+    addToast({
+      title: "Marked All Present",
+      description: `${enrolledRows.length} students set to Present for ${sessionDate}.`,
+      variant: "info",
+    });
+  };
+
   const handleSaveAttendance = () => {
     if (!selectedCourse) return;
     markAttendance(selectedCourse.id, sessionDate, draftAttendance);
-    setSaveNotice(
-      `Attendance saved for ${selectedCourse.courseCode} (${sessionDate}).`
-    );
-    setTimeout(() => setSaveNotice(""), 3500);
+    addToast({
+      title: "Attendance Session Saved",
+      description: `${selectedCourse.courseCode} (${sessionDate}) · ${attendanceCounts.present}P / ${attendanceCounts.late}L / ${attendanceCounts.absent}A`,
+      variant: "success",
+    });
+  };
+
+  const handleCellKeyDown = (e, rowIdx, colIdx) => {
+    if (e.key === "Enter" || e.key === "ArrowDown") {
+      e.preventDefault();
+      const nextInput = gridRefs.current[`${rowIdx + 1}-${colIdx}`];
+      nextInput?.focus();
+      nextInput?.select?.();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      const prevInput = gridRefs.current[`${rowIdx - 1}-${colIdx}`];
+      prevInput?.focus();
+      prevInput?.select?.();
+    }
   };
 
   const courseSessions = useMemo(() => {
@@ -122,7 +221,6 @@ const TeacherDashboard = () => {
     );
   }, [selectedCourse, tenantAttendanceSessions]);
 
-  // OBE Course Config
   const courseObeConfig = useMemo(() => {
     if (!selectedCourse) return null;
     return (
@@ -148,28 +246,55 @@ const TeacherDashboard = () => {
     });
   }, [selectedCourse, courseObeConfig, tenantEnrollments, activeTenant]);
 
+  const cycleCoPoWeight = (co, poCode, currentWeight) => {
+    if (!selectedCourse) return;
+    const nextWeight = (Number(currentWeight || 0) + 1) % 4;
+    updateCoPoMatrix(selectedCourse.id, co, poCode, nextWeight);
+  };
+
   return (
-    <ERPShell navItems={TEACHER_NAV} activeTab={activeTab} onTabChange={setActiveTab}>
-      <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Faculty Academic Workbench
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {activeUser?.name} · {activeUser?.designation} ·{" "}
-              {activeTenant.activeTerm}
+    <ERPShell navItems={teacherNav} activeTab={activeTab} onTabChange={setActiveTab}>
+      <div className="space-y-6 animate-fade-up">
+        {/* Course & Section Context Header */}
+        <div className="erp-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+                {activeTenant.mode === "School"
+                  ? "Teacher Class Workbench"
+                  : activeTenant.mode === "College"
+                  ? "Lecturer Academic Workbench"
+                  : "Faculty Academic Workbench"}
+              </h1>
+              {selectedCourse && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-mono font-semibold bg-tenant-tint text-tenant-strong border border-tenant-soft tabular-nums">
+                  {selectedCourse.courseCode} · Sec {selectedCourse.section} ·{" "}
+                  {selectedCourse.credits} {vocab.creditUnitLabel}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500">
+              {activeUser?.name} · {activeUser?.designation || "Faculty"} ·{" "}
+              {enrolledRows.length} enrolled students ·{" "}
+              {activeTenant.mode === "University"
+                ? "UGC 4.00 Scale"
+                : "NCTB 5.00 Scale"}
             </p>
           </div>
+
           {assignedCourses.length > 0 && (
             <div className="flex items-center gap-2">
-              <label className="text-xs font-medium text-slate-600 whitespace-nowrap">
-                Active Course:
+              <label
+                htmlFor="teacher-course-select"
+                className="text-xs font-semibold text-slate-600 whitespace-nowrap"
+              >
+                Active {vocab.courseLabel}:
               </label>
               <select
+                id="teacher-course-select"
                 value={selectedCourse?.id || ""}
                 onChange={(e) => setSelectedCourseId(e.target.value)}
-                className="px-3 py-1.5 text-sm font-medium border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                className="px-3 py-2 text-sm font-semibold border border-slate-300 rounded-lg bg-white ring-tenant"
               >
                 {assignedCourses.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -180,13 +305,6 @@ const TeacherDashboard = () => {
             </div>
           )}
         </div>
-
-        {saveNotice && (
-          <div className="flex items-center gap-2 p-3 text-xs font-medium text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-md">
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-            {saveNotice}
-          </div>
-        )}
 
         {/* Assigned Courses Tab */}
         {activeTab === "courses" && (
@@ -201,11 +319,11 @@ const TeacherDashboard = () => {
               return (
                 <div
                   key={course.id}
-                  className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between space-y-4"
+                  className="erp-card p-5 flex flex-col justify-between space-y-4 hover:border-slate-300 transition-colors"
                 >
                   <div>
                     <div className="flex items-center justify-between text-xs text-slate-500">
-                      <span className="font-mono font-semibold text-emerald-800">
+                      <span className="font-mono font-bold text-tenant">
                         {course.courseCode}
                       </span>
                       <span>
@@ -223,16 +341,28 @@ const TeacherDashboard = () => {
                     <span className="font-mono tabular-nums text-slate-700">
                       {count} Enrolled · {sessionsCount} Sessions
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedCourseId(course.id);
-                        setActiveTab("attendance");
-                      }}
-                      className="text-emerald-700 font-semibold hover:underline"
-                    >
-                      Open Sheet
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCourseId(course.id);
+                          setActiveTab("attendance");
+                        }}
+                        className="text-tenant font-semibold hover:underline cursor-pointer"
+                      >
+                        Attendance
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCourseId(course.id);
+                          setActiveTab("marks");
+                        }}
+                        className="text-slate-700 font-semibold hover:underline cursor-pointer"
+                      >
+                        Marks
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -240,47 +370,96 @@ const TeacherDashboard = () => {
           </div>
         )}
 
-        {/* Daily Attendance Sheet */}
+        {/* Interactive Attendance Sheet */}
         {activeTab === "attendance" && selectedCourse && (
-          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">
-                  Daily Attendance Sheet — {selectedCourse.courseCode}:{" "}
-                  {selectedCourse.courseName}
+          <div className="erp-card p-5 space-y-4">
+            <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 pb-4 border-b border-slate-200">
+              <div className="space-y-1">
+                <h2 className="text-base font-bold text-slate-900">
+                  {vocab.attendanceTitle} — {selectedCourse.courseCode}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Auto-computes cumulative percentage across {courseSessions.length}{" "}
-                  recorded session(s) and flags students below 75% exam threshold
+                  {vocab.attendanceSubtitle} · {courseSessions.length} recorded
+                  session(s). Bars turn Amber/Rose below 75% exam threshold.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+
+              {/* Live Present/Absent/Late Counters */}
+              <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums">
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
+                  Present: {attendanceCounts.present}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 font-semibold">
+                  Late: {attendanceCounts.late}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-semibold">
+                  Absent: {attendanceCounts.absent}
+                </span>
+              </div>
+            </div>
+
+            {/* Session Controls Toolbar */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+              <div className="md:col-span-3">
+                <label
+                  htmlFor="attendance-date"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Session Date
+                </label>
                 <input
+                  id="attendance-date"
                   type="date"
                   value={sessionDate}
                   onChange={(e) => setSessionDate(e.target.value)}
-                  className="px-3 py-1.5 text-sm font-mono border border-slate-300 rounded-md"
+                  className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg ring-tenant"
                 />
+              </div>
+              <div className="md:col-span-5">
+                <label
+                  htmlFor="attendance-topic"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Session Topic
+                </label>
+                <input
+                  id="attendance-topic"
+                  type="text"
+                  value={sessionTopic}
+                  onChange={(e) => setSessionTopic(e.target.value)}
+                  placeholder="Enter lecture or lab topic..."
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg ring-tenant"
+                />
+              </div>
+              <div className="md:col-span-4 flex flex-wrap sm:justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={handleMarkAllPresent}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <CheckCheck className="w-3.5 h-3.5 text-tenant" />
+                  Mark All Present
+                </button>
                 <button
                   type="button"
                   onClick={handleSaveAttendance}
-                  className="px-4 py-1.5 text-sm font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                 >
+                  <Save className="w-3.5 h-3.5" />
                   Save Attendance
                 </button>
               </div>
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left border border-slate-200">
+              <table className="w-full text-sm text-left border border-slate-200 rounded-lg overflow-hidden">
                 <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
                   <tr>
-                    <th className="px-4 py-2.5">Student ID</th>
-                    <th className="px-4 py-2.5">Student Name</th>
-                    <th className="px-4 py-2.5 text-right">Cumulative %</th>
+                    <th className="px-4 py-2.5">Student</th>
+                    <th className="px-4 py-2.5 w-52">Cumulative Attendance</th>
                     <th className="px-4 py-2.5">Exam Gate</th>
                     <th className="px-4 py-2.5 text-right">
-                      Mark Status ({sessionDate})
+                      Toggle ({sessionDate})
                     </th>
                   </tr>
                 </thead>
@@ -288,7 +467,7 @@ const TeacherDashboard = () => {
                   {enrolledRows.length === 0 ? (
                     <tr>
                       <td
-                        colSpan="5"
+                        colSpan="4"
                         className="px-4 py-8 text-center text-slate-500"
                       >
                         No students enrolled in this course section yet.
@@ -306,65 +485,101 @@ const TeacherDashboard = () => {
                           w.courseId === selectedCourse.id
                       );
                       const belowThreshold = stats.percent < ATTENDANCE_THRESHOLD;
+                      const nearThreshold =
+                        stats.percent >= ATTENDANCE_THRESHOLD &&
+                        stats.percent < 80;
                       const currentMark = draftAttendance[student.id] || "Present";
 
                       return (
-                        <tr key={student.id} className="hover:bg-slate-50/70">
-                          <td className="px-4 py-3 font-mono text-xs text-slate-700 tabular-nums">
-                            {student.idNumber}
+                        <tr key={student.id} className="hover:bg-slate-50/80">
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-8 h-8 rounded-full bg-tenant-tint text-tenant border border-tenant-soft flex items-center justify-center text-xs font-bold shrink-0">
+                                {getInitials(student.name)}
+                              </div>
+                              <div>
+                                <div className="font-medium text-slate-900">
+                                  {student.name}
+                                </div>
+                                <div className="font-mono text-xs text-slate-500 tabular-nums">
+                                  {student.idNumber}
+                                </div>
+                              </div>
+                            </div>
                           </td>
-                          <td className="px-4 py-3 font-medium text-slate-900">
-                            {student.name}
-                          </td>
-                          <td className="px-4 py-3 text-right font-mono tabular-nums">
-                            <span
-                              className={
-                                belowThreshold
-                                  ? "text-rose-700 font-semibold"
-                                  : "text-emerald-800 font-semibold"
-                              }
-                            >
-                              {stats.percent}%
-                            </span>{" "}
-                            <span className="text-xs text-slate-400">
-                              ({stats.attended}/{stats.total})
-                            </span>
+                          <td className="px-4 py-3">
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+                                <span
+                                  className={
+                                    belowThreshold
+                                      ? "text-rose-700 font-bold"
+                                      : nearThreshold
+                                      ? "text-amber-700 font-bold"
+                                      : "text-emerald-700 font-bold"
+                                  }
+                                >
+                                  {stats.percent}%
+                                </span>
+                                <span className="text-slate-400">
+                                  {stats.attended}/{stats.total}
+                                </span>
+                              </div>
+                              <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all ${
+                                    belowThreshold
+                                      ? "bg-rose-500"
+                                      : nearThreshold
+                                      ? "bg-amber-500"
+                                      : "bg-emerald-600"
+                                  }`}
+                                  style={{
+                                    width: `${Math.min(100, stats.percent)}%`,
+                                  }}
+                                />
+                              </div>
+                            </div>
                           </td>
                           <td className="px-4 py-3">
                             {hasWaiver ? (
                               <StatusBadge status="Waived" label="Admin Waived" />
                             ) : belowThreshold ? (
-                              <span className="inline-flex items-center gap-1 text-xs font-medium text-rose-700">
-                                <AlertTriangle className="w-3.5 h-3.5" />
-                                Shortage (&lt;75%)
-                              </span>
+                              <StatusBadge status="Blocked" label="Shortage (<75%)" />
+                            ) : nearThreshold ? (
+                              <StatusBadge status="Warning" label="Probation Watch" />
                             ) : (
                               <StatusBadge status="Cleared" label="Eligible" />
                             )}
                           </td>
                           <td className="px-4 py-3 text-right">
-                            <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 gap-0.5">
-                              {["Present", "Late", "Absent"].map((opt) => (
+                            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 gap-0.5">
+                              {[
+                                { value: "Present", short: "P" },
+                                { value: "Absent", short: "A" },
+                                { value: "Late", short: "L" },
+                              ].map((opt) => (
                                 <button
-                                  key={opt}
+                                  key={opt.value}
                                   type="button"
+                                  aria-label={`Mark ${opt.value} for ${student.name}`}
                                   onClick={() =>
                                     setDraftAttendance((prev) => ({
                                       ...prev,
-                                      [student.id]: opt,
+                                      [student.id]: opt.value,
                                     }))
                                   }
-                                  className={`px-2.5 py-1 text-xs font-medium rounded transition-colors ${
-                                    currentMark === opt
-                                      ? opt === "Present"
-                                        ? "bg-emerald-700 text-white"
-                                        : opt === "Late"
-                                        ? "bg-amber-600 text-white"
-                                        : "bg-rose-600 text-white"
+                                  className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                                    currentMark === opt.value
+                                      ? opt.value === "Present"
+                                        ? "bg-emerald-600 text-white shadow-2xs"
+                                        : opt.value === "Late"
+                                        ? "bg-amber-500 text-white shadow-2xs"
+                                        : "bg-rose-600 text-white shadow-2xs"
                                       : "text-slate-600 hover:bg-white"
                                   }`}
                                 >
-                                  {opt}
+                                  {opt.short} · {opt.value}
                                 </button>
                               ))}
                             </div>
@@ -379,128 +594,161 @@ const TeacherDashboard = () => {
           </div>
         )}
 
-        {/* Marks Entry Grid */}
+        {/* Spreadsheet Marks Entry Grid */}
         {activeTab === "marks" && selectedCourse && (
-          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">
-                  Marks Entry Grid — {selectedCourse.courseCode}
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Live grading using {activeTenant.name}{" "}
-                  {activeTenant.mode === "University"
-                    ? "UGC 4.00 Uniform Scale"
-                    : "NCTB 5.00 Scale"}
-                </p>
+          <div className="space-y-4 pb-16">
+            <div className="erp-card p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Spreadsheet Marks Entry Grid — {selectedCourse.courseCode}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Use <kbd className="px-1 py-0.5 bg-slate-100 border border-slate-200 rounded font-mono text-[10px]">Enter</kbd> or{" "}
+                    <kbd className="px-1 py-0.5 bg-slate-100 border border-slate-200 rounded font-mono text-[10px]">↑ / ↓</kbd> to move down/up columns · Live{" "}
+                    {activeTenant.mode === "University"
+                      ? "UGC 4.00 Uniform Scale"
+                      : "NCTB 5.00 Scale"}
+                  </p>
+                </div>
+                {invalidCell && (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 px-3 py-1 rounded-full">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    {invalidCell}
+                  </span>
+                )}
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left border border-slate-200 rounded-lg overflow-hidden">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                    <tr>
+                      <th className="px-3 py-2.5">Student</th>
+                      {markComponents.map((comp) => (
+                        <th key={comp.key} className="px-3 py-2.5 text-center">
+                          {comp.full}
+                        </th>
+                      ))}
+                      <th className="px-3 py-2.5 text-right">Total (100)</th>
+                      <th className="px-3 py-2.5 text-center">Grade</th>
+                      <th className="px-3 py-2.5 text-right">GP</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {enrolledRows.map(({ enr, student }, rowIdx) => {
+                      const total = calculateTotalMarks(enr.marks);
+                      const grade = getGradeForMarks(
+                        total,
+                        activeTenant.gradingScale
+                      );
+                      return (
+                        <tr key={enr.id} className="hover:bg-slate-50/70">
+                          <td className="px-3 py-2.5">
+                            <div className="font-medium text-slate-900">
+                              {student.name}
+                            </div>
+                            <div className="text-xs font-mono tabular-nums text-slate-500">
+                              {student.idNumber}
+                            </div>
+                          </td>
+                          {markComponents.map((comp, colIdx) => (
+                            <td key={comp.key} className="px-2 py-2 text-center">
+                              <input
+                                ref={(el) => {
+                                  gridRefs.current[`${rowIdx}-${colIdx}`] = el;
+                                }}
+                                aria-label={`${student.name} ${comp.label} marks`}
+                                type="number"
+                                min="0"
+                                max={comp.max}
+                                value={enr.marks?.[comp.key] ?? 0}
+                                onKeyDown={(e) =>
+                                  handleCellKeyDown(e, rowIdx, colIdx)
+                                }
+                                onChange={(e) => {
+                                  const raw = Number(e.target.value || 0);
+                                  if (raw < 0 || raw > comp.max) {
+                                    setInvalidCell(
+                                      `${comp.label} clamped to 0–${comp.max}`
+                                    );
+                                    setTimeout(() => setInvalidCell(null), 2500);
+                                  }
+                                  const val = Math.max(
+                                    0,
+                                    Math.min(comp.max, raw)
+                                  );
+                                  updateStudentMarks(enr.id, {
+                                    [comp.key]: val,
+                                  });
+                                }}
+                                className="w-16 px-2 py-1.5 text-center font-mono text-xs tabular-nums border border-slate-300 rounded-md ring-tenant bg-white"
+                              />
+                            </td>
+                          ))}
+                          <td className="px-3 py-2.5 text-right font-mono font-bold tabular-nums text-slate-900">
+                            {total}
+                          </td>
+                          <td className="px-3 py-2.5 text-center">
+                            <StatusBadge
+                              status={grade.letter === "F" ? "Blocked" : "Cleared"}
+                              label={grade.letter}
+                            />
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums font-semibold text-slate-800">
+                            {grade.point.toFixed(2)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Sticky Bottom Publish Bar */}
+            <div className="sticky bottom-4 z-20 erp-card px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-tenant-soft bg-white/95 backdrop-blur-xs shadow-lg">
+              <div className="text-xs text-slate-600">
+                Editing{" "}
+                <span className="font-mono font-bold text-tenant">
+                  {selectedCourse.courseCode}
+                </span>{" "}
+                · <span className="font-mono tabular-nums">{enrolledRows.length}</span>{" "}
+                student grade records synced automatically
               </div>
               <button
                 type="button"
                 onClick={() => {
                   saveCourseMarksAudit(selectedCourse.courseCode);
-                  setSaveNotice(
-                    `Marks & grades published for ${selectedCourse.courseCode}.`
-                  );
-                  setTimeout(() => setSaveNotice(""), 3500);
+                  addToast({
+                    title: "Marks & Grades Published",
+                    description: `${selectedCourse.courseCode} transcripts and OBE CO attainment updated.`,
+                    variant: "success",
+                  });
                 }}
-                className="px-4 py-2 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-xs"
               >
-                Publish Course Grades
+                <CheckCircle2 className="w-4 h-4" />
+                Save &amp; Publish Marks
               </button>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left border border-slate-200">
-                <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                  <tr>
-                    <th className="px-3 py-2.5">Student</th>
-                    <th className="px-3 py-2.5 text-center">Quiz (10)</th>
-                    <th className="px-3 py-2.5 text-center">Assignment (10)</th>
-                    <th className="px-3 py-2.5 text-center">Midterm (30)</th>
-                    <th className="px-3 py-2.5 text-center">Final (50)</th>
-                    <th className="px-3 py-2.5 text-right">Total (100)</th>
-                    <th className="px-3 py-2.5 text-center">Grade</th>
-                    <th className="px-3 py-2.5 text-right">GP</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {enrolledRows.map(({ enr, student }) => {
-                    const total = calculateTotalMarks(enr.marks);
-                    const grade = getGradeForMarks(
-                      total,
-                      activeTenant.gradingScale
-                    );
-                    return (
-                      <tr key={enr.id} className="hover:bg-slate-50/70">
-                        <td className="px-3 py-2.5">
-                          <div className="font-medium text-slate-900">
-                            {student.name}
-                          </div>
-                          <div className="text-xs font-mono text-slate-500">
-                            {student.idNumber}
-                          </div>
-                        </td>
-                        {[
-                          { key: "quiz", max: 10 },
-                          { key: "assignment", max: 10 },
-                          { key: "midterm", max: 30 },
-                          { key: "final", max: 50 },
-                        ].map((comp) => (
-                          <td key={comp.key} className="px-2 py-2 text-center">
-                            <input
-                              type="number"
-                              min="0"
-                              max={comp.max}
-                              value={enr.marks?.[comp.key] ?? 0}
-                              onChange={(e) => {
-                                const val = Math.max(
-                                  0,
-                                  Math.min(comp.max, Number(e.target.value || 0))
-                                );
-                                updateStudentMarks(enr.id, { [comp.key]: val });
-                              }}
-                              className="w-16 px-2 py-1 text-center font-mono text-xs tabular-nums border border-slate-300 rounded focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                            />
-                          </td>
-                        ))}
-                        <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900">
-                          {total}
-                        </td>
-                        <td className="px-3 py-2.5 text-center font-semibold">
-                          <span
-                            className={
-                              grade.letter === "F"
-                                ? "text-rose-700"
-                                : "text-emerald-800"
-                            }
-                          >
-                            {grade.letter}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums text-slate-800">
-                          {grade.point.toFixed(2)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
             </div>
           </div>
         )}
 
-        {/* CO-PO Attainment Mapping */}
-        {activeTab === "obe" && selectedCourse && courseObeConfig && (
+        {/* OBE CO-PO Interactive Matrix (University only) */}
+        {activeTab === "obe" &&
+          activeTenant.mode === "University" &&
+          selectedCourse &&
+          courseObeConfig && (
           <div className="space-y-5">
-            <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+            <div className="erp-card p-5 space-y-4">
               <div>
-                <h2 className="text-base font-semibold text-slate-900">
-                  Assessment-to-CO Mapping & Live CO Attainment —{" "}
+                <h2 className="text-base font-bold text-slate-900">
+                  Assessment-to-CO Mapping &amp; Live CO Attainment —{" "}
                   {selectedCourse.courseCode}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Threshold: &ge; {activeTenant.obeThreshold || 60}% marks in mapped
-                  components
+                  Threshold: &ge; {activeTenant.obeThreshold || 60}% marks in
+                  mapped components
                 </p>
               </div>
 
@@ -513,7 +761,7 @@ const TeacherDashboard = () => {
                 ].map((comp) => (
                   <div
                     key={comp.key}
-                    className="p-3 border border-slate-200 rounded-md bg-slate-50"
+                    className="p-3 border border-slate-200 rounded-lg bg-slate-50"
                   >
                     <label className="block text-xs font-medium text-slate-700 mb-1.5">
                       {comp.label}
@@ -527,7 +775,7 @@ const TeacherDashboard = () => {
                           e.target.value
                         )
                       }
-                      className="w-full px-2.5 py-1.5 text-xs font-mono font-semibold border border-slate-300 rounded bg-white"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono font-semibold border border-slate-300 rounded-md bg-white ring-tenant"
                     >
                       {COURSE_OUTCOMES.map((co) => (
                         <option key={co} value={co}>
@@ -539,7 +787,6 @@ const TeacherDashboard = () => {
                 ))}
               </div>
 
-              {/* CO Attainment Summary */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
                 {COURSE_OUTCOMES.map((co) => {
                   const res = courseCOAttainment[co] || {
@@ -552,7 +799,7 @@ const TeacherDashboard = () => {
                   return (
                     <div
                       key={co}
-                      className="border border-slate-200 rounded-md p-3.5 bg-white"
+                      className="border border-slate-200 rounded-lg p-3.5 bg-white"
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-mono text-xs font-bold text-slate-900">
@@ -575,19 +822,35 @@ const TeacherDashboard = () => {
               </div>
             </div>
 
-            {/* CO-PO Correlation Matrix */}
-            <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900">
-                  CO–PO Correlation Matrix (0 = None, 1 = Low, 2 = Medium, 3 = High)
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Changes immediately recalculate IQAC Program Outcome (PO1–PO12)
-                  rollups
-                </p>
+            {/* Interactive Click-to-Cycle CO-PO Correlation Matrix */}
+            <div className="erp-card p-5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Interactive CO–PO Correlation Matrix
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Click any cell to cycle weight: 0 (None) → 1 (Low) → 2
+                    (Medium) → 3 (High)
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-500 font-mono">
+                    0
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 font-mono">
+                    1 Low
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-tenant-tint text-tenant-strong border border-tenant-soft font-mono">
+                    2 Med
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-tenant text-white font-mono font-bold">
+                    3 High
+                  </span>
+                </div>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-xs border border-slate-200">
+                <table className="w-full text-xs border border-slate-200 rounded-lg overflow-hidden">
                   <thead className="bg-slate-50 border-b border-slate-200">
                     <tr>
                       <th className="px-3 py-2 text-left font-semibold text-slate-700">
@@ -614,32 +877,25 @@ const TeacherDashboard = () => {
                           const weight =
                             courseObeConfig.coPoMatrix?.[co]?.[po.code] || 0;
                           return (
-                            <td key={po.code} className="px-1.5 py-2 text-center">
-                              <select
-                                value={weight}
-                                onChange={(e) =>
-                                  updateCoPoMatrix(
-                                    selectedCourse.id,
-                                    co,
-                                    po.code,
-                                    e.target.value
-                                  )
+                            <td key={po.code} className="px-1 py-1.5 text-center">
+                              <button
+                                type="button"
+                                aria-label={`${co} to ${po.code} correlation weight ${weight}`}
+                                onClick={() =>
+                                  cycleCoPoWeight(co, po.code, weight)
                                 }
-                                className={`w-12 py-1 text-center font-mono rounded border ${
+                                className={`w-10 h-8 rounded-md font-mono tabular-nums transition-all cursor-pointer border ${
                                   weight === 3
-                                    ? "bg-emerald-50 border-emerald-400 text-emerald-900 font-bold"
+                                    ? "bg-tenant text-white border-tenant font-bold shadow-2xs"
                                     : weight === 2
-                                    ? "bg-teal-50 border-teal-300 text-teal-900"
+                                    ? "bg-tenant-tint-strong text-tenant-strong border-tenant-soft font-semibold"
                                     : weight === 1
-                                    ? "bg-slate-50 border-slate-300 text-slate-800"
-                                    : "bg-white border-slate-200 text-slate-400"
+                                    ? "bg-sky-50 text-sky-800 border-sky-200 font-medium"
+                                    : "bg-slate-50 text-slate-400 border-slate-200 hover:bg-slate-100"
                                 }`}
                               >
-                                <option value={0}>0</option>
-                                <option value={1}>1</option>
-                                <option value={2}>2</option>
-                                <option value={3}>3</option>
-                              </select>
+                                {weight}
+                              </button>
                             </td>
                           );
                         })}

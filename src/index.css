@@ -1,8 +1,39 @@
 @import "tailwindcss";
 
+:root,
+[data-tenant="dmu"] {
+  --tenant-primary: #0f766e;
+  --tenant-primary-hover: #0d9488;
+  --tenant-tint: #f0fdfa;
+  --tenant-tint-strong: #ccfbf1;
+  --tenant-border: #99f6e4;
+  --tenant-text: #115e59;
+  --tenant-ring: rgba(15, 118, 110, 0.25);
+}
+
+[data-tenant="gmhs"] {
+  --tenant-primary: #0284c7;
+  --tenant-primary-hover: #0369a1;
+  --tenant-tint: #f0f9ff;
+  --tenant-tint-strong: #e0f2fe;
+  --tenant-border: #bae6fd;
+  --tenant-text: #075985;
+  --tenant-ring: rgba(2, 132, 199, 0.25);
+}
+
+[data-tenant="umsc"] {
+  --tenant-primary: #4338ca;
+  --tenant-primary-hover: #4f46e5;
+  --tenant-tint: #eef2ff;
+  --tenant-tint-strong: #e0e7ff;
+  --tenant-border: #c7d2fe;
+  --tenant-text: #3730a3;
+  --tenant-ring: rgba(67, 56, 202, 0.25);
+}
+
 @layer base {
   html {
-    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: "Plus Jakarta Sans", "Noto Sans Bengali", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   }
 
   .font-mono {
@@ -10,14 +41,112 @@
   }
 }
 
+.font-bn {
+  font-family: "Noto Sans Bengali", "Plus Jakarta Sans", sans-serif;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
+/* Tenant-aware theme utilities */
+.bg-tenant {
+  background-color: var(--tenant-primary);
+}
+
+.bg-tenant-hover:hover {
+  background-color: var(--tenant-primary-hover);
+}
+
+.text-tenant {
+  color: var(--tenant-primary);
+}
+
+.text-tenant-strong {
+  color: var(--tenant-text);
+}
+
+.bg-tenant-tint {
+  background-color: var(--tenant-tint);
+}
+
+.bg-tenant-tint-strong {
+  background-color: var(--tenant-tint-strong);
+}
+
+.border-tenant {
+  border-color: var(--tenant-primary);
+}
+
+.border-tenant-soft {
+  border-color: var(--tenant-border);
+}
+
+.ring-tenant:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--tenant-ring);
+  border-color: var(--tenant-primary);
+}
+
+.accent-tenant {
+  accent-color: var(--tenant-primary);
+}
+
+.erp-card {
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.625rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+
+@keyframes erpSlideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes erpFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-slide-in-right {
+  animation: erpSlideInRight 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.animate-fade-up {
+  animation: erpFadeUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-slide-in-right,
+  .animate-fade-up {
+    animation: none;
+  }
+}
+
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
   body {
     background: #ffffff !important;
     color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   .no-print {
@@ -26,12 +155,16 @@
 
   .print-only-container {
     position: static !important;
+    inset: auto !important;
     width: 100% !important;
     max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
     margin: 0 !important;
     padding: 0 !important;
     box-shadow: none !important;
     border: none !important;
+    background: #ffffff !important;
   }
 
   .print-sheet {

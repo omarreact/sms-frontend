@@ -1,0 +1,766 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Bootstrapped Admin (verified email only — immune to spoofing)
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'farukkhanone@gmail.com';
+    }
+
+    function tenantUserPath(tenantId, uid) {
+      return /databases/$(database)/documents/tenants/$(tenantId)/users/$(uid);
+    }
+
+    function isActiveTenantMember(tenantId) {
+      return isVerifiedUser() &&
+        exists(tenantUserPath(tenantId, request.auth.uid)) &&
+        get(tenantUserPath(tenantId, request.auth.uid)).data.status != 'Suspended';
+    }
+
+    function tenantRole(tenantId) {
+      return get(tenantUserPath(tenantId, request.auth.uid)).data.role;
+    }
+
+    function isTenantAdmin(tenantId) {
+      return isBootstrappedAdmin() ||
+        (isActiveTenantMember(tenantId) && tenantRole(tenantId) == 'admin');
+    }
+
+    function isTenantTeacher(tenantId) {
+      return isActiveTenantMember(tenantId) && tenantRole(tenantId) == 'teacher';
+    }
+
+    function isTenantAccounts(tenantId) {
+      return isActiveTenantMember(tenantId) && tenantRole(tenantId) == 'accounts';
+    }
+
+    function isTenantIqac(tenantId) {
+      return isActiveTenantMember(tenantId) && tenantRole(tenantId) == 'iqac';
+    }
+
+    function isTenantStaff(tenantId) {
+      return isBootstrappedAdmin() ||
+        (isActiveTenantMember(tenantId) && tenantRole(tenantId) in ['admin', 'teacher', 'accounts', 'iqac']);
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+
+    function isValidTenant(data, tenantId) {
+      return data.keys().hasAll(['id', 'name', 'shortCode', 'mode', 'gradingScale', 'maxGpa', 'activeTerm', 'feeStructure', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'shortCode', 'regulatoryBody', 'mode', 'gradingScale',
+          'maxGpa', 'activeTerm', 'academicSystem', 'obeEnabled', 'obeThreshold',
+          'departments', 'campusAddress', 'feeStructure', 'updatedAt'
+        ]) &&
+        data.id == tenantId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        data.shortCode is string && data.shortCode.size() >= 2 && data.shortCode.size() <= 20 &&
+        (!('regulatoryBody' in data) || (data.regulatoryBody is string && data.regulatoryBody.size() <= 160)) &&
+        data.mode in ['University', 'College'] &&
+        data.gradingScale in ['UGC_4_0', 'NCTB_5_0'] &&
+        data.maxGpa is number && data.maxGpa > 0 && data.maxGpa <= 5.0 &&
+        data.activeTerm is string && data.activeTerm.size() >= 2 && data.activeTerm.size() <= 80 &&
+        (!('academicSystem' in data) || (data.academicSystem is string && data.academicSystem.size() <= 120)) &&
+        (!('obeEnabled' in data) || data.obeEnabled is bool) &&
+        (!('obeThreshold' in data) || (data.obeThreshold is number && data.obeThreshold >= 40 && data.obeThreshold <= 90)) &&
+        (!('departments' in data) || (data.departments is list && data.departments.size() >= 1 && data.departments.size() <= 30 && data.departments[0] is string)) &&
+        (!('campusAddress' in data) || (data.campusAddress is string && data.campusAddress.size() <= 240)) &&
+        data.feeStructure is map &&
+        data.feeStructure.keys().hasAll(['admissionFee', 'perCreditTuition', 'labFee', 'libraryFee', 'examFee']) &&
+        data.feeStructure.keys().hasOnly(['admissionFee', 'perCreditTuition', 'labFee', 'libraryFee', 'examFee']) &&
+        data.feeStructure.admissionFee is number && data.feeStructure.admissionFee >= 0 &&
+        data.feeStructure.perCreditTuition is number && data.feeStructure.perCreditTuition >= 0 &&
+        data.feeStructure.labFee is number && data.feeStructure.labFee >= 0 &&
+        data.feeStructure.libraryFee is number && data.feeStructure.libraryFee >= 0 &&
+        data.feeStructure.examFee is number && data.feeStructure.examFee >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data, tenantId, userId) {
+      return data.keys().hasAll(['id', 'uid', 'tenantId', 'role', 'name', 'idNumber', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'tenantId', 'role', 'name', 'idNumber', 'department',
+          'designation', 'batch', 'semesterLevel', 'status', 'scholarshipPercent',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id == userId &&
+        isValidId(data.id) &&
+        isValidId(data.uid) &&
+        data.tenantId == tenantId &&
+        data.role in ['admin', 'teacher', 'student', 'accounts', 'iqac'] &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.idNumber is string && data.idNumber.size() >= 2 && data.idNumber.size() <= 64 &&
+        (!('department' in data) || (data.department is string && data.department.size() <= 80)) &&
+        (!('designation' in data) || (data.designation is string && data.designation.size() <= 100)) &&
+        (!('batch' in data) || (data.batch is string && data.batch.size() <= 60)) &&
+        (!('semesterLevel' in data) || (data.semesterLevel is string && data.semesterLevel.size() <= 60)) &&
+        data.status in ['Active', 'Probation', 'Suspended'] &&
+        (!('scholarshipPercent' in data) || (data.scholarshipPercent is number && data.scholarshipPercent >= 0 && data.scholarshipPercent <= 100)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateContact(data, tenantId, userId) {
+      return data.keys().hasAll(['uid', 'tenantId', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'tenantId', 'email', 'phone', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.tenantId == tenantId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCourse(data, tenantId, courseId) {
+      return data.keys().hasAll(['id', 'tenantId', 'courseCode', 'courseName', 'department', 'credits', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'courseCode', 'courseName', 'department', 'credits',
+          'prerequisite', 'semester', 'section', 'facultyId', 'facultyUid', 'facultyName',
+          'schedule', 'room', 'capacity', 'isCore', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == courseId &&
+        isValidId(data.id) &&
+        data.tenantId == tenantId &&
+        data.courseCode is string && data.courseCode.size() >= 2 && data.courseCode.size() <= 32 &&
+        data.courseName is string && data.courseName.size() >= 2 && data.courseName.size() <= 160 &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 80 &&
+        data.credits is number && data.credits >= 0.5 && data.credits <= 12 &&
+        (!('prerequisite' in data) || (data.prerequisite is string && data.prerequisite.size() <= 64)) &&
+        (!('semester' in data) || (data.semester is string && data.semester.size() <= 80)) &&
+        (!('section' in data) || (data.section is string && data.section.size() <= 16)) &&
+        (!('facultyId' in data) || (data.facultyId is string && data.facultyId.size() <= 128)) &&
+        (!('facultyUid' in data) || (data.facultyUid is string && data.facultyUid.size() <= 128)) &&
+        (!('facultyName' in data) || (data.facultyName is string && data.facultyName.size() <= 120)) &&
+        (!('schedule' in data) || (data.schedule is string && data.schedule.size() <= 120)) &&
+        (!('room' in data) || (data.room is string && data.room.size() <= 60)) &&
+        (!('capacity' in data) || (data.capacity is number && data.capacity >= 1 && data.capacity <= 500)) &&
+        (!('isCore' in data) || data.isCore is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEnrollment(data, tenantId, enrollmentId) {
+      return data.keys().hasAll(['id', 'tenantId', 'studentId', 'studentUid', 'courseId', 'semester', 'marks', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'studentId', 'studentUid', 'courseId', 'facultyUid', 'semester', 'marks', 'createdAt', 'updatedAt']) &&
+        data.id == enrollmentId &&
+        isValidId(data.id) &&
+        data.tenantId == tenantId &&
+        isValidId(data.studentId) &&
+        isValidId(data.studentUid) &&
+        isValidId(data.courseId) &&
+        (!('facultyUid' in data) || (data.facultyUid is string && data.facultyUid.size() <= 128)) &&
+        data.semester is string && data.semester.size() >= 2 && data.semester.size() <= 80 &&
+        data.marks is map &&
+        data.marks.keys().hasAll(['quiz', 'assignment', 'midterm', 'final']) &&
+        data.marks.keys().hasOnly(['quiz', 'assignment', 'midterm', 'final']) &&
+        data.marks.quiz is number && data.marks.quiz >= 0 && data.marks.quiz <= 10 &&
+        data.marks.assignment is number && data.marks.assignment >= 0 && data.marks.assignment <= 10 &&
+        data.marks.midterm is number && data.marks.midterm >= 0 && data.marks.midterm <= 30 &&
+        data.marks.final is number && data.marks.final >= 0 && data.marks.final <= 50 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceSession(data, tenantId, sessionId) {
+      return data.keys().hasAll(['id', 'tenantId', 'courseId', 'date', 'records', 'studentUids', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'courseId', 'date', 'records', 'studentUids', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+        data.id == sessionId &&
+        isValidId(data.id) &&
+        data.tenantId == tenantId &&
+        isValidId(data.courseId) &&
+        data.date is string && data.date.size() == 10 &&
+        data.records is map &&
+        data.studentUids is list && data.studentUids.size() <= 200 &&
+        (data.studentUids.size() == 0 || data.studentUids[0] is string) &&
+        data.updatedByUid is string && data.updatedByUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceWaiver(data, tenantId, waiverId) {
+      return data.keys().hasAll(['id', 'tenantId', 'studentId', 'studentUid', 'courseId', 'reason', 'grantedAt', 'grantedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'studentId', 'studentUid', 'courseId', 'reason', 'grantedAt', 'grantedByUid', 'createdAt']) &&
+        data.id == waiverId &&
+        isValidId(data.id) &&
+        data.tenantId == tenantId &&
+        isValidId(data.studentId) &&
+        isValidId(data.studentUid) &&
+        isValidId(data.courseId) &&
+        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 240 &&
+        data.grantedAt is string && data.grantedAt.size() <= 32 &&
+        data.grantedByUid == request.auth.uid &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidGradeRecord(data, tenantId, gradeId) {
+      return data.keys().hasAll(['id', 'tenantId', 'studentId', 'studentUid', 'semester', 'semesterOrder', 'courseCode', 'courseName', 'credits', 'totalMarks', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'studentId', 'studentUid', 'semester', 'semesterOrder', 'courseCode', 'courseName', 'credits', 'totalMarks', 'createdAt']) &&
+        data.id == gradeId &&
+        isValidId(data.id) &&
+        data.tenantId == tenantId &&
+        isValidId(data.studentId) &&
+        isValidId(data.studentUid) &&
+        data.semester is string && data.semester.size() >= 2 && data.semester.size() <= 80 &&
+        data.semesterOrder is number && data.semesterOrder >= 1 && data.semesterOrder <= 50 &&
+        data.courseCode is string && data.courseCode.size() >= 2 && data.courseCode.size() <= 32 &&
+        data.courseName is string && data.courseName.size() >= 2 && data.courseName.size() <= 160 &&
+        data.credits is number && data.credits >= 0.5 && data.credits <= 12 &&
+        data.totalMarks is number && data.totalMarks >= 0 && data.totalMarks <= 100 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidObeMapping(data, tenantId, courseId) {
+      return data.keys().hasAll(['courseId', 'tenantId', 'assessmentCoMap', 'coPoMatrix', 'updatedAt']) &&
+        data.keys().hasOnly(['courseId', 'tenantId', 'assessmentCoMap', 'coPoMatrix', 'updatedAt']) &&
+        data.courseId == courseId &&
+        isValidId(data.courseId) &&
+        data.tenantId == tenantId &&
+        data.assessmentCoMap is map &&
+        data.assessmentCoMap.keys().hasAll(['quiz', 'assignment', 'midterm', 'final']) &&
+        data.assessmentCoMap.keys().hasOnly(['quiz', 'assignment', 'midterm', 'final']) &&
+        data.coPoMatrix is map &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInvoice(data, tenantId, invoiceId) {
+      return data.keys().hasAll(['id', 'tenantId', 'studentId', 'studentUid', 'date', 'type', 'category', 'description', 'amount', 'channel', 'referenceId', 'reconciled', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'studentId', 'studentUid', 'date', 'type', 'category', 'description', 'amount', 'channel', 'referenceId', 'reconciled', 'createdAt']) &&
+        data.id == invoiceId &&
+        isValidId(data.id) &&
+        data.tenantId == tenantId &&
+        isValidId(data.studentId) &&
+        isValidId(data.studentUid) &&
+        data.date is string && data.date.size() == 10 &&
+        data.type in ['DEBIT', 'CREDIT'] &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 240 &&
+        data.amount is number && data.amount > 0 && data.amount <= 5000000 &&
+        data.channel is string && data.channel.size() >= 2 && data.channel.size() <= 60 &&
+        data.referenceId is string && data.referenceId.size() >= 2 && data.referenceId.size() <= 80 &&
+        data.reconciled is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTransaction(data, tenantId, transactionId) {
+      return data.keys().hasAll(['id', 'tenantId', 'studentId', 'studentUid', 'date', 'type', 'category', 'description', 'amount', 'channel', 'referenceId', 'reconciled', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'studentId', 'studentUid', 'date', 'type', 'category', 'description', 'amount', 'channel', 'walletNumber', 'referenceId', 'reconciled', 'createdAt', 'updatedAt']) &&
+        data.id == transactionId &&
+        isValidId(data.id) &&
+        data.tenantId == tenantId &&
+        isValidId(data.studentId) &&
+        isValidId(data.studentUid) &&
+        data.date is string && data.date.size() == 10 &&
+        data.type == 'CREDIT' &&
+        data.category == 'Payment' &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 240 &&
+        data.amount is number && data.amount > 0 && data.amount <= 5000000 &&
+        data.channel in ['bKash', 'Nagad', 'Rocket', 'SSLCommerz', 'Bank Challan'] &&
+        (!('walletNumber' in data) || (data.walletNumber is string && data.walletNumber.size() <= 32)) &&
+        data.referenceId is string && data.referenceId.size() >= 4 && data.referenceId.size() <= 80 &&
+        data.reconciled is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdmission(data, tenantId, applicantId) {
+      return data.keys().hasAll(['id', 'tenantId', 'applicantName', 'email', 'phone', 'department', 'sscGpa', 'stage', 'appliedAt', 'documentsVerified', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'tenantId', 'applicantName', 'email', 'phone', 'department',
+          'sscGpa', 'hscGpa', 'testScore', 'stage', 'appliedAt',
+          'documentsVerified', 'enrolledStudentId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == applicantId &&
+        isValidId(data.id) &&
+        data.tenantId == tenantId &&
+        data.applicantName is string && data.applicantName.size() >= 2 && data.applicantName.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.phone is string && data.phone.size() >= 3 && data.phone.size() <= 32 &&
+        data.department is string && data.department.size() >= 1 && data.department.size() <= 80 &&
+        data.sscGpa is number && data.sscGpa >= 0 && data.sscGpa <= 5.0 &&
+        (!('hscGpa' in data) || data.hscGpa == null || (data.hscGpa is number && data.hscGpa >= 0 && data.hscGpa <= 5.0)) &&
+        (!('testScore' in data) || data.testScore == null || (data.testScore is number && data.testScore >= 0 && data.testScore <= 100)) &&
+        data.stage in ['Applicant Submitted', 'Document Verified', 'Admission Test Scored', 'Approved & Enrolled'] &&
+        data.appliedAt is string && data.appliedAt.size() == 10 &&
+        data.documentsVerified is bool &&
+        (!('enrolledStudentId' in data) || (data.enrolledStudentId is string && data.enrolledStudentId.size() <= 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data, tenantId, logId) {
+      return data.keys().hasAll(['id', 'tenantId', 'timestamp', 'actor', 'actorUid', 'action', 'detail', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'timestamp', 'actor', 'actorUid', 'action', 'detail', 'createdAt']) &&
+        data.id == logId &&
+        isValidId(data.id) &&
+        data.tenantId == tenantId &&
+        data.timestamp is string && data.timestamp.size() <= 40 &&
+        data.actor is string && data.actor.size() >= 2 && data.actor.size() <= 160 &&
+        data.actorUid == request.auth.uid &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.detail is string && data.detail.size() >= 2 && data.detail.size() <= 400 &&
+        data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Tenant Root & Subcollections (/tenants/{tenantId}/...)
+    // =========================================================================
+    match /tenants/{tenantId} {
+      // Tenant institution catalog metadata (non-PII)
+      allow get: if isSignedIn() && isValidId(tenantId);
+      allow list: if isSignedIn() && resource.data.mode in ['University', 'College'];
+
+      allow create: if isBootstrappedAdmin() &&
+        isValidId(tenantId) &&
+        isValidTenant(incoming(), tenantId) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(tenantId) &&
+        isValidTenant(incoming(), tenantId) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time && (
+          isTenantAdmin(tenantId) ||
+          (isTenantAccounts(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['feeStructure', 'updatedAt'])) ||
+          (isTenantIqac(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['obeThreshold', 'updatedAt']))
+        );
+
+      allow delete: if false;
+
+      // 1. /tenants/{tenantId}/users/{userId}
+      match /users/{userId} {
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(userId) && (
+          userId == request.auth.uid ||
+          resource.data.uid == request.auth.uid ||
+          isTenantStaff(tenantId)
+        );
+        allow list: if isVerifiedUser() && (
+          isBootstrappedAdmin() ||
+          resource.data.uid == request.auth.uid
+        );
+
+        // Self-registration strictly locked to student + Active + own UID
+        allow create: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(userId) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+          isValidUserProfile(incoming(), tenantId, userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isTenantAdmin(tenantId) ||
+            (userId == request.auth.uid && incoming().uid == request.auth.uid && incoming().role == 'student' && incoming().status == 'Active')
+          );
+
+        allow update: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(userId) &&
+          isValidUserProfile(incoming(), tenantId, userId) &&
+          incoming().id == existing().id &&
+          incoming().uid == existing().uid &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isTenantAdmin(tenantId) ||
+            (userId == request.auth.uid &&
+              incoming().role == existing().role &&
+              incoming().status == existing().status &&
+              incoming().scholarshipPercent == existing().scholarshipPercent &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'department', 'semesterLevel', 'updatedAt']))
+          );
+
+        allow delete: if isBootstrappedAdmin() && isValidId(tenantId) && isValidId(userId);
+
+        // PII Split Collection (/tenants/{tenantId}/users/{userId}/private/{contactId})
+        match /private/{contactId} {
+          allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(userId) && isValidId(contactId) && (
+            userId == request.auth.uid || isTenantAdmin(tenantId)
+          );
+          allow list: if isVerifiedUser() && (
+            isBootstrappedAdmin() || resource.data.uid == request.auth.uid
+          );
+
+          allow create: if isVerifiedUser() &&
+            isValidId(tenantId) &&
+            isValidId(userId) &&
+            isValidId(contactId) &&
+            exists(tenantUserPath(tenantId, userId)) &&
+            isValidPrivateContact(incoming(), tenantId, userId) &&
+            incoming().updatedAt == request.time && (
+              userId == request.auth.uid || isTenantAdmin(tenantId)
+            );
+
+          allow update: if isVerifiedUser() &&
+            isValidId(tenantId) &&
+            isValidId(userId) &&
+            isValidId(contactId) &&
+            isValidPrivateContact(incoming(), tenantId, userId) &&
+            incoming().uid == existing().uid &&
+            incoming().tenantId == existing().tenantId &&
+            incoming().updatedAt == request.time && (
+              (userId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'updatedAt'])) ||
+              isTenantAdmin(tenantId)
+            );
+
+          allow delete: if isBootstrappedAdmin() && isValidId(tenantId) && isValidId(userId) && isValidId(contactId);
+        }
+      }
+
+      // 2. /tenants/{tenantId}/courses/{courseId}
+      match /courses/{courseId} {
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(courseId) && isActiveTenantMember(tenantId);
+        allow list: if isVerifiedUser() && (
+          isBootstrappedAdmin() ||
+          resource.data.facultyUid == request.auth.uid ||
+          resource.data.tenantId == tenantId
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(courseId) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+          isValidCourse(incoming(), tenantId, courseId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isTenantAdmin(tenantId);
+
+        allow update: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(courseId) &&
+          isValidCourse(incoming(), tenantId, courseId) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isTenantAdmin(tenantId);
+
+        allow delete: if isVerifiedUser() && isValidId(tenantId) && isValidId(courseId) && isTenantAdmin(tenantId);
+      }
+
+      // 3. /tenants/{tenantId}/enrollments/{enrollmentId}
+      match /enrollments/{enrollmentId} {
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(enrollmentId) && (
+          resource.data.studentUid == request.auth.uid ||
+          isTenantStaff(tenantId)
+        );
+        allow list: if isVerifiedUser() && (
+          isBootstrappedAdmin() ||
+          resource.data.studentUid == request.auth.uid ||
+          resource.data.facultyUid == request.auth.uid
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(enrollmentId) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)/courses/$(incoming().courseId)) &&
+          isValidEnrollment(incoming(), tenantId, enrollmentId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isTenantAdmin(tenantId) ||
+            (isActiveTenantMember(tenantId) &&
+              incoming().studentUid == request.auth.uid &&
+              incoming().marks.quiz == 0 &&
+              incoming().marks.assignment == 0 &&
+              incoming().marks.midterm == 0 &&
+              incoming().marks.final == 0)
+          );
+
+        allow update: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(enrollmentId) &&
+          isValidEnrollment(incoming(), tenantId, enrollmentId) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().studentId == existing().studentId &&
+          incoming().studentUid == existing().studentUid &&
+          incoming().courseId == existing().courseId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isTenantAdmin(tenantId) ||
+            (isTenantTeacher(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['marks', 'updatedAt']))
+          );
+
+        allow delete: if isVerifiedUser() && isValidId(tenantId) && isValidId(enrollmentId) && (
+          isTenantAdmin(tenantId) ||
+          (isActiveTenantMember(tenantId) && existing().studentUid == request.auth.uid)
+        );
+      }
+
+      // 4. /tenants/{tenantId}/attendance/{sessionId}
+      match /attendance/{sessionId} {
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(sessionId) && isActiveTenantMember(tenantId);
+        allow list: if isVerifiedUser() && (
+          isBootstrappedAdmin() ||
+          resource.data.updatedByUid == request.auth.uid ||
+          request.auth.uid in resource.data.studentUids
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(sessionId) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)/courses/$(incoming().courseId)) &&
+          isValidAttendanceSession(incoming(), tenantId, sessionId) &&
+          incoming().updatedByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isTenantTeacher(tenantId) || isTenantAdmin(tenantId));
+
+        allow update: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(sessionId) &&
+          isValidAttendanceSession(incoming(), tenantId, sessionId) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().courseId == existing().courseId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedByUid == request.auth.uid &&
+          incoming().updatedAt == request.time && (
+            isTenantAdmin(tenantId) ||
+            (isTenantTeacher(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['records', 'updatedByUid', 'updatedAt']))
+          );
+
+        allow delete: if isBootstrappedAdmin() && isValidId(tenantId) && isValidId(sessionId);
+      }
+
+      // 4b. /tenants/{tenantId}/attendance_waivers/{waiverId}
+      match /attendance_waivers/{waiverId} {
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(waiverId) && (
+          resource.data.studentUid == request.auth.uid ||
+          isTenantStaff(tenantId)
+        );
+        allow list: if isVerifiedUser() && (
+          isBootstrappedAdmin() ||
+          resource.data.studentUid == request.auth.uid
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(waiverId) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)/courses/$(incoming().courseId)) &&
+          isValidAttendanceWaiver(incoming(), tenantId, waiverId) &&
+          incoming().createdAt == request.time &&
+          isTenantAdmin(tenantId);
+
+        allow update: if false;
+        allow delete: if isTenantAdmin(tenantId) && isValidId(tenantId) && isValidId(waiverId);
+      }
+
+      // 5. /tenants/{tenantId}/grades/{gradeId}
+      match /grades/{gradeId} {
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(gradeId) && (
+          resource.data.studentUid == request.auth.uid ||
+          isTenantStaff(tenantId)
+        );
+        allow list: if isVerifiedUser() && (
+          isBootstrappedAdmin() ||
+          resource.data.studentUid == request.auth.uid
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(gradeId) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+          isValidGradeRecord(incoming(), tenantId, gradeId) &&
+          incoming().createdAt == request.time &&
+          (isTenantAdmin(tenantId) || isTenantTeacher(tenantId));
+
+        // Official academic grade records cannot be silently overwritten
+        allow update: if isBootstrappedAdmin() &&
+          isValidId(tenantId) &&
+          isValidId(gradeId) &&
+          isValidGradeRecord(incoming(), tenantId, gradeId) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt;
+
+        allow delete: if false;
+      }
+
+      // 6. /tenants/{tenantId}/obe_mappings/{courseId}
+      match /obe_mappings/{courseId} {
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(courseId) && isActiveTenantMember(tenantId);
+        allow list: if isVerifiedUser() && (
+          isBootstrappedAdmin() ||
+          resource.data.tenantId == tenantId
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(courseId) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)/courses/$(courseId)) &&
+          isValidObeMapping(incoming(), tenantId, courseId) &&
+          incoming().updatedAt == request.time &&
+          (isTenantAdmin(tenantId) || isTenantTeacher(tenantId) || isTenantIqac(tenantId));
+
+        allow update: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(courseId) &&
+          isValidObeMapping(incoming(), tenantId, courseId) &&
+          incoming().courseId == existing().courseId &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().updatedAt == request.time && (
+            isTenantAdmin(tenantId) ||
+            ((isTenantTeacher(tenantId) || isTenantIqac(tenantId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['assessmentCoMap', 'coPoMatrix', 'updatedAt']))
+          );
+
+        allow delete: if isBootstrappedAdmin() && isValidId(tenantId) && isValidId(courseId);
+      }
+
+      // 7. /tenants/{tenantId}/invoices/{invoiceId}
+      match /invoices/{invoiceId} {
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(invoiceId) && (
+          resource.data.studentUid == request.auth.uid ||
+          isTenantAdmin(tenantId) ||
+          isTenantAccounts(tenantId)
+        );
+        allow list: if isVerifiedUser() && (
+          isBootstrappedAdmin() ||
+          resource.data.studentUid == request.auth.uid
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(invoiceId) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+          isValidInvoice(incoming(), tenantId, invoiceId) &&
+          incoming().createdAt == request.time && (
+            isTenantAdmin(tenantId) ||
+            isTenantAccounts(tenantId) ||
+            (isActiveTenantMember(tenantId) &&
+              incoming().studentUid == request.auth.uid &&
+              incoming().category in ['Course Add Tuition', 'Waiver'])
+          );
+
+        // Financial invoices cannot be silently overwritten or deleted
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // 8. /tenants/{tenantId}/transactions/{transactionId}
+      match /transactions/{transactionId} {
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(transactionId) && (
+          resource.data.studentUid == request.auth.uid ||
+          isTenantAdmin(tenantId) ||
+          isTenantAccounts(tenantId)
+        );
+        allow list: if isVerifiedUser() && (
+          isBootstrappedAdmin() ||
+          resource.data.studentUid == request.auth.uid
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(transactionId) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+          isValidTransaction(incoming(), tenantId, transactionId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isTenantAdmin(tenantId) ||
+            isTenantAccounts(tenantId) ||
+            (isActiveTenantMember(tenantId) && incoming().studentUid == request.auth.uid)
+          );
+
+        // Only Accounts or Admin can mark a pending Bank Challan transaction as reconciled
+        allow update: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(transactionId) &&
+          isValidTransaction(incoming(), tenantId, transactionId) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().studentId == existing().studentId &&
+          incoming().studentUid == existing().studentUid &&
+          incoming().amount == existing().amount &&
+          incoming().referenceId == existing().referenceId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          existing().reconciled == false &&
+          incoming().reconciled == true &&
+          (isTenantAdmin(tenantId) || isTenantAccounts(tenantId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['reconciled', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // 9. /tenants/{tenantId}/admissions/{applicantId}
+      match /admissions/{applicantId} {
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(applicantId) && isTenantAdmin(tenantId);
+        allow list: if isVerifiedUser() && isBootstrappedAdmin();
+
+        allow create: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(applicantId) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+          isValidAdmission(incoming(), tenantId, applicantId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isBootstrappedAdmin() ||
+            (isTenantAdmin(tenantId) && incoming().stage == 'Applicant Submitted' && incoming().documentsVerified == false)
+          );
+
+        // Terminal State Locking: 'Approved & Enrolled' is locked unless Bootstrapped Admin
+        allow update: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(applicantId) &&
+          isValidAdmission(incoming(), tenantId, applicantId) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isBootstrappedAdmin() ||
+            (isTenantAdmin(tenantId) &&
+              existing().stage != 'Approved & Enrolled' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'documentsVerified', 'testScore', 'enrolledStudentId', 'updatedAt']))
+          );
+
+        allow delete: if isBootstrappedAdmin() && isValidId(tenantId) && isValidId(applicantId);
+      }
+
+      // 10. /tenants/{tenantId}/audit_logs/{logId} (Append-only immutable)
+      match /audit_logs/{logId} {
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(logId) && isTenantStaff(tenantId);
+        allow list: if isVerifiedUser() && isBootstrappedAdmin();
+
+        allow create: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(logId) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+          isValidAuditLog(incoming(), tenantId, logId) &&
+          incoming().createdAt == request.time &&
+          isActiveTenantMember(tenantId);
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

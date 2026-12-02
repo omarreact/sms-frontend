@@ -1,0 +1,306 @@
+{
+  "entities": {
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Institution tenant configuration (University or College) with grading scale, active term, and fee schedule.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "shortCode": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "regulatoryBody": { "type": "string", "maxLength": 160 },
+        "mode": { "type": "string", "enum": ["University", "College"] },
+        "gradingScale": { "type": "string", "enum": ["UGC_4_0", "NCTB_5_0"] },
+        "maxGpa": { "type": "number" },
+        "activeTerm": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "academicSystem": { "type": "string", "maxLength": 120 },
+        "obeEnabled": { "type": "boolean" },
+        "obeThreshold": { "type": "number" },
+        "departments": { "type": "array" },
+        "campusAddress": { "type": "string", "maxLength": 240 },
+        "feeStructure": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "shortCode", "mode", "gradingScale", "maxGpa", "activeTerm"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Tenant-scoped academic & role profile without sensitive PII (email/phone isolated in private subcollection).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["admin", "teacher", "student", "accounts", "iqac"] },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "idNumber": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "department": { "type": "string", "maxLength": 80 },
+        "designation": { "type": "string", "maxLength": 100 },
+        "batch": { "type": "string", "maxLength": 60 },
+        "semesterLevel": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["Active", "Probation", "Suspended"] },
+        "scholarshipPercent": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "tenantId", "role", "name", "idNumber", "status"]
+    },
+    "UserPrivateContact": {
+      "title": "UserPrivateContact",
+      "description": "PII-isolated contact record (email, phone) belonging to a tenant user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "tenantId", "email"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Offered course catalog entry scoped to a single institution tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseCode": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "courseName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "department": { "type": "string", "maxLength": 80 },
+        "credits": { "type": "number" },
+        "prerequisite": { "type": "string", "maxLength": 64 },
+        "semester": { "type": "string", "maxLength": 80 },
+        "section": { "type": "string", "maxLength": 16 },
+        "facultyId": { "type": "string", "maxLength": 128 },
+        "facultyName": { "type": "string", "maxLength": 120 },
+        "schedule": { "type": "string", "maxLength": 120 },
+        "room": { "type": "string", "maxLength": 60 },
+        "capacity": { "type": "number" },
+        "isCore": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "courseCode", "courseName", "department", "credits"]
+    },
+    "Enrollment": {
+      "title": "Enrollment",
+      "description": "Student active term course enrollment and assessment component marks.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "semester": { "type": "string", "maxLength": 80 },
+        "marks": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "studentId", "courseId", "semester", "marks"]
+    },
+    "AttendanceSession": {
+      "title": "AttendanceSession",
+      "description": "Daily attendance sheet per course session with student status map.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 32 },
+        "records": { "type": "object" },
+        "studentUids": { "type": "array" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "courseId", "date", "records"]
+    },
+    "AttendanceWaiver": {
+      "title": "AttendanceWaiver",
+      "description": "Admin-approved medical or official attendance exemption for exam gatekeeping.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "grantedAt": { "type": "string", "maxLength": 32 },
+        "grantedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "studentId", "courseId", "reason", "grantedAt"]
+    },
+    "GradeRecord": {
+      "title": "GradeRecord",
+      "description": "Historical and published term grade record used for SGPA/CGPA transcript computation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "semester": { "type": "string", "maxLength": 80 },
+        "semesterOrder": { "type": "number" },
+        "courseCode": { "type": "string", "maxLength": 32 },
+        "courseName": { "type": "string", "maxLength": 160 },
+        "credits": { "type": "number" },
+        "totalMarks": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "studentId", "semester", "semesterOrder", "courseCode", "credits", "totalMarks"]
+    },
+    "ObeMapping": {
+      "title": "ObeMapping",
+      "description": "Course-level assessment-to-CO mapping and CO1-CO4 to PO1-PO12 correlation weights.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assessmentCoMap": { "type": "object" },
+        "coPoMatrix": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "tenantId", "assessmentCoMap", "coPoMatrix"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Tenant-scoped student DEBIT tuition invoices and institutional scholarship/waiver credit adjustments.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "enum": ["DEBIT", "CREDIT"] },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "amount": { "type": "number" },
+        "channel": { "type": "string", "maxLength": 60 },
+        "referenceId": { "type": "string", "maxLength": 80 },
+        "reconciled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "studentId", "date", "type", "category", "description", "amount", "referenceId"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Tenant-scoped student fee payment transactions (bKash, Nagad, Rocket, SSLCommerz, Bank Challan).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "enum": ["CREDIT"] },
+        "category": { "type": "string", "enum": ["Payment"] },
+        "description": { "type": "string", "maxLength": 240 },
+        "amount": { "type": "number" },
+        "channel": { "type": "string", "enum": ["bKash", "Nagad", "Rocket", "SSLCommerz", "Bank Challan"] },
+        "walletNumber": { "type": "string", "maxLength": 32 },
+        "referenceId": { "type": "string", "maxLength": 80 },
+        "reconciled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "studentId", "date", "type", "category", "amount", "channel", "referenceId", "reconciled"]
+    },
+    "Admission": {
+      "title": "Admission",
+      "description": "Applicant admission workflow record scoped to an institution tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "department": { "type": "string", "maxLength": 80 },
+        "sscGpa": { "type": "number" },
+        "hscGpa": { "type": "number" },
+        "testScore": { "type": "number" },
+        "stage": { "type": "string", "enum": ["Applicant Submitted", "Document Verified", "Admission Test Scored", "Approved & Enrolled"] },
+        "appliedAt": { "type": "string", "maxLength": 32 },
+        "documentsVerified": { "type": "boolean" },
+        "enrolledStudentId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "applicantName", "email", "department", "stage", "appliedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only institutional audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "maxLength": 40 },
+        "actor": { "type": "string", "maxLength": 160 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 80 },
+        "detail": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "timestamp", "actor", "action", "detail"]
+    }
+  },
+  "firestore": {
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/Tenant" },
+      "description": "Institution tenant metadata, grading rules, and fee schedule."
+    },
+    "/tenants/{tenantId}/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Tenant-isolated user academic and role profile."
+    },
+    "/tenants/{tenantId}/users/{userId}/private/{contactId}": {
+      "schema": { "$ref": "#/entities/UserPrivateContact" },
+      "description": "PII-isolated contact info (email, phone) restricted to owner and tenant admin."
+    },
+    "/tenants/{tenantId}/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/Course" },
+      "description": "Tenant-scoped offered courses and faculty assignments."
+    },
+    "/tenants/{tenantId}/enrollments/{enrollmentId}": {
+      "schema": { "$ref": "#/entities/Enrollment" },
+      "description": "Tenant-scoped student course enrollments and assessment marks."
+    },
+    "/tenants/{tenantId}/attendance/{sessionId}": {
+      "schema": { "$ref": "#/entities/AttendanceSession" },
+      "description": "Tenant-scoped daily course attendance sessions."
+    },
+    "/tenants/{tenantId}/attendance_waivers/{waiverId}": {
+      "schema": { "$ref": "#/entities/AttendanceWaiver" },
+      "description": "Tenant-scoped admin-approved exam attendance waivers."
+    },
+    "/tenants/{tenantId}/grades/{gradeId}": {
+      "schema": { "$ref": "#/entities/GradeRecord" },
+      "description": "Tenant-scoped historical and published term grade records."
+    },
+    "/tenants/{tenantId}/obe_mappings/{courseId}": {
+      "schema": { "$ref": "#/entities/ObeMapping" },
+      "description": "Tenant-scoped course CO-PO correlation matrix and assessment mapping."
+    },
+    "/tenants/{tenantId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Tenant-scoped DEBIT tuition invoices and institutional scholarship/waiver credits."
+    },
+    "/tenants/{tenantId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Tenant-scoped payment transactions and reconciliation state."
+    },
+    "/tenants/{tenantId}/admissions/{applicantId}": {
+      "schema": { "$ref": "#/entities/Admission" },
+      "description": "Tenant-scoped admission pipeline applicants."
+    },
+    "/tenants/{tenantId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Tenant-scoped immutable audit log entries."
+    }
+  }
+}

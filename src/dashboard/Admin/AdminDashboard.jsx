@@ -1,42 +1,40 @@
 import React, { useState, useMemo } from "react";
 import {
   LayoutDashboard,
-  Users,
+  UserPlus,
   BookOpen,
   UserCheck,
-  UserPlus,
-  ClipboardList,
-  Search,
+  Users,
+  ShieldAlert,
+  TrendingUp,
+  ArrowUpRight,
+  GraduationCap,
+  CheckCircle2,
+  Clock,
+  ChevronRight,
 } from "lucide-react";
 import {
   BarChart,
   Bar,
   XAxis,
   YAxis,
-  CartesianGrid,
   Tooltip,
   ResponsiveContainer,
+  CartesianGrid,
 } from "recharts";
 import ERPShell from "../../components/Layout/ERPShell";
-import UserList from "../../components/Users/UserList";
+import AdmissionPipeline from "../../components/Admin/AdmissionPipeline";
 import AllCourse from "../../components/AllCourse/AllCourse";
 import AssignCourse from "../../components/AllCourse/AssignCourse";
-import AdmissionPipeline from "../../components/Admin/AdmissionPipeline";
+import UserList from "../../components/Users/UserList";
+import StatusBadge from "../../components/Common/StatusBadge";
 import { useERPStore } from "../../contexts/ERPStoreContext";
-import { formatBDT } from "../../utils/accountingEngine";
 import {
   ATTENDANCE_THRESHOLD,
   computeCourseAttendancePercent,
 } from "../../utils/examGatekeeper";
-
-const ADMIN_NAV = [
-  { id: "overview", label: "Tenant Overview", icon: LayoutDashboard },
-  { id: "users", label: "Users & Roles", icon: Users },
-  { id: "courses", label: "Course Catalog", icon: BookOpen },
-  { id: "assignments", label: "Faculty & Waivers", icon: UserCheck },
-  { id: "admissions", label: "Admissions Pipeline", icon: UserPlus },
-  { id: "audit", label: "System Audit Logs", icon: ClipboardList },
-];
+import { formatBDT } from "../../utils/accountingEngine";
+import { getPortalDomainVocabulary } from "../../utils/portalConfig";
 
 const AdminDashboard = () => {
   const {
@@ -46,262 +44,454 @@ const AdminDashboard = () => {
     tenantEnrollments,
     tenantAttendanceSessions,
     tenantWaivers,
-    tenantLedger,
     tenantAdmissions,
-    tenantAuditLogs,
+    tenantLedger,
+    tenantAuditLogs = [],
   } = useERPStore();
 
   const [activeTab, setActiveTab] = useState("overview");
-  const [auditSearch, setAuditSearch] = useState("");
 
-  const metrics = useMemo(() => {
+  const vocab = useMemo(
+    () => getPortalDomainVocabulary(activeTenant),
+    [activeTenant]
+  );
+
+  const adminNav = useMemo(
+    () => [
+      { id: "overview", label: "Executive Overview", icon: LayoutDashboard, group: "overview" },
+      { id: "courses", label: vocab.curriculumNavLabel, icon: BookOpen, group: "academics" },
+      { id: "assign", label: vocab.facultyNavLabel, icon: UserCheck, group: "academics" },
+      { id: "admissions", label: "Admission Pipeline", icon: UserPlus, group: "admissions" },
+      { id: "users", label: vocab.peopleNavLabel, icon: Users, group: "admissions" },
+    ],
+    [vocab]
+  );
+
+  const stats = useMemo(() => {
     const students = tenantUsers.filter((u) => u.role === "student");
     const faculty = tenantUsers.filter((u) => u.role === "teacher");
     const pendingAdmissions = tenantAdmissions.filter(
       (a) => a.stage !== "Approved & Enrolled"
     ).length;
 
-    const collected = tenantLedger
-      .filter((l) => l.type === "CREDIT" && l.category === "Payment")
-      .reduce((acc, l) => acc + Number(l.amount || 0), 0);
-
-    let compliantEnrollments = 0;
+    let shortageCount = 0;
     tenantEnrollments.forEach((enr) => {
+      const course = tenantCourses.find((c) => c.id === enr.courseId);
+      if (!course) return;
       const sessions = tenantAttendanceSessions.filter(
-        (s) => s.courseId === enr.courseId
+        (s) => s.courseId === course.id
       );
-      const stats = computeCourseAttendancePercent(sessions, enr.studentId);
-      const hasWaiver = tenantWaivers.some(
-        (w) => w.studentId === enr.studentId && w.courseId === enr.courseId
+      const att = computeCourseAttendancePercent(sessions, enr.studentId);
+      const waived = tenantWaivers.some(
+        (w) => w.studentId === enr.studentId && w.courseId === course.id
       );
-      if (stats.percent >= ATTENDANCE_THRESHOLD || hasWaiver) {
-        compliantEnrollments += 1;
-      }
+      if (att.percent < ATTENDANCE_THRESHOLD && !waived) shortageCount += 1;
     });
 
-    const attendanceCompliance =
-      tenantEnrollments.length > 0
-        ? Math.round((compliantEnrollments / tenantEnrollments.length) * 100)
-        : 100;
-
-    const deptChartData = activeTenant.departments.map((dept) => ({
-      department: dept,
-      students: students.filter((s) => s.department === dept).length,
-      courses: tenantCourses.filter((c) => c.department === dept).length,
-    }));
+    const totalDebits = tenantLedger
+      .filter((l) => l.type === "DEBIT")
+      .reduce((s, l) => s + Number(l.amount || 0), 0);
+    const totalCredits = tenantLedger
+      .filter((l) => l.type === "CREDIT")
+      .reduce((s, l) => s + Number(l.amount || 0), 0);
+    const receivable = Math.max(0, totalDebits - totalCredits);
 
     return {
       studentCount: students.length,
       facultyCount: faculty.length,
       courseCount: tenantCourses.length,
       pendingAdmissions,
-      collected,
-      attendanceCompliance,
-      deptChartData,
+      shortageCount,
+      receivable,
     };
   }, [
-    activeTenant,
     tenantUsers,
+    tenantAdmissions,
     tenantCourses,
     tenantEnrollments,
     tenantAttendanceSessions,
     tenantWaivers,
     tenantLedger,
-    tenantAdmissions,
   ]);
 
-  const filteredLogs = useMemo(() => {
-    const q = auditSearch.trim().toLowerCase();
-    return tenantAuditLogs.filter(
-      (l) =>
-        !q ||
-        l.action.toLowerCase().includes(q) ||
-        l.actor.toLowerCase().includes(q) ||
-        l.detail.toLowerCase().includes(q)
-    );
-  }, [tenantAuditLogs, auditSearch]);
+  const deptChartData = useMemo(() => {
+    return activeTenant.departments.map((dept) => ({
+      department: dept,
+      Students: tenantUsers.filter(
+        (u) => u.role === "student" && u.department === dept
+      ).length,
+      Courses: tenantCourses.filter((c) => c.department === dept).length,
+    }));
+  }, [activeTenant, tenantUsers, tenantCourses]);
+
+  const primaryHex =
+    activeTenant.id === "gmhs"
+      ? "#0284c7"
+      : activeTenant.id === "umsc"
+      ? "#4338ca"
+      : "#0f766e";
+  const secondaryHex =
+    activeTenant.id === "gmhs"
+      ? "#38bdf8"
+      : activeTenant.id === "umsc"
+      ? "#818cf8"
+      : "#5eead4";
 
   return (
-    <ERPShell navItems={ADMIN_NAV} activeTab={activeTab} onTabChange={setActiveTab}>
-      <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Institution Admin Console
-            </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {activeTenant.name} · {activeTenant.academicSystem} ·{" "}
-              {activeTenant.activeTerm}
-            </p>
+    <ERPShell navItems={adminNav} activeTab={activeTab} onTabChange={setActiveTab}>
+      {activeTab === "overview" && (
+        <div className="space-y-6 animate-fade-up">
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                {activeTenant.mode} Executive Dashboard
+              </h1>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {activeTenant.name} · {activeTenant.regulatoryBody} ·{" "}
+                {activeTenant.activeTerm}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveTab("admissions")}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                Review Admissions
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("users")}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Users className="w-3.5 h-3.5" />
+                Directory
+              </button>
+            </div>
           </div>
-          <span className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded">
-            {activeTenant.regulatoryBody}
-          </span>
-        </div>
 
-        {activeTab === "overview" && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
-                <p className="text-xs text-slate-500">Enrolled Students</p>
-                <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-                  {metrics.studentCount}
-                </p>
+          {/* 4 KPI Stat Cards with Trend & Click-Through */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <button
+              type="button"
+              onClick={() => setActiveTab("users")}
+              className="erp-card p-5 text-left hover:border-slate-300 transition-all cursor-pointer group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-500">
+                  Enrolled Students
+                </span>
+                <div className="p-1.5 rounded-lg bg-tenant-tint text-tenant">
+                  <GraduationCap className="w-4 h-4" />
+                </div>
               </div>
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
-                <p className="text-xs text-slate-500">Active Faculty</p>
-                <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-                  {metrics.facultyCount}
-                </p>
+              <p className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 mt-2">
+                {stats.studentCount}
+              </p>
+              <div className="flex items-center justify-between mt-2 text-xs">
+                <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+                  <TrendingUp className="w-3 h-3" />
+                  {stats.facultyCount} Faculty active
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-tenant transition-colors" />
               </div>
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
-                <p className="text-xs text-slate-500">Offered Courses</p>
-                <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-                  {metrics.courseCount}
-                </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("admissions")}
+              className="erp-card p-5 text-left hover:border-slate-300 transition-all cursor-pointer group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-500">
+                  Admissions in Review
+                </span>
+                <div className="p-1.5 rounded-lg bg-sky-50 text-sky-700">
+                  <UserPlus className="w-4 h-4" />
+                </div>
               </div>
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
-                <p className="text-xs text-slate-500">Attendance Compliance</p>
-                <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mt-1">
-                  {metrics.attendanceCompliance}%
-                </p>
+              <p className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 mt-2">
+                {stats.pendingAdmissions}
+              </p>
+              <div className="flex items-center justify-between mt-2 text-xs">
+                <span className="text-slate-600">
+                  {tenantAdmissions.length} total applicants
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-tenant transition-colors" />
               </div>
-              <div className="bg-white border border-slate-200 rounded-lg p-4 col-span-2 lg:col-span-1">
-                <p className="text-xs text-slate-500">Fee Collections</p>
-                <p className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-                  {formatBDT(metrics.collected)}
-                </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("assign")}
+              className="erp-card p-5 text-left hover:border-slate-300 transition-all cursor-pointer group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-500">
+                  &lt;75% Exam Gate Blocks
+                </span>
+                <div
+                  className={`p-1.5 rounded-lg ${
+                    stats.shortageCount > 0
+                      ? "bg-amber-50 text-amber-700"
+                      : "bg-emerald-50 text-emerald-700"
+                  }`}
+                >
+                  <ShieldAlert className="w-4 h-4" />
+                </div>
+              </div>
+              <p
+                className={`text-2xl font-extrabold font-mono tabular-nums mt-2 ${
+                  stats.shortageCount > 0 ? "text-amber-700" : "text-emerald-700"
+                }`}
+              >
+                {stats.shortageCount}
+              </p>
+              <div className="flex items-center justify-between mt-2 text-xs">
+                <span className="text-slate-600">
+                  {stats.shortageCount > 0
+                    ? "Require medical waiver"
+                    : "All students eligible"}
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-tenant transition-colors" />
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("courses")}
+              className="erp-card p-5 text-left hover:border-slate-300 transition-all cursor-pointer group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-500">
+                  Offered {vocab.coursePlural} &amp; Dues
+                </span>
+                <div className="p-1.5 rounded-lg bg-slate-100 text-slate-700">
+                  <BookOpen className="w-4 h-4" />
+                </div>
+              </div>
+              <p className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 mt-2">
+                {stats.courseCount}
+              </p>
+              <div className="flex items-center justify-between mt-2 text-xs">
+                <span className="font-mono tabular-nums text-slate-600">
+                  {formatBDT(stats.receivable)} receivable
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-tenant transition-colors" />
+              </div>
+            </button>
+          </div>
+
+          {/* Asymmetric 8/4 Middle Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Left 8 Columns: Department Analytics */}
+            <div className="lg:col-span-8 erp-card p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    {vocab.chartTitle}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {vocab.chartSubtitle} · {activeTenant.shortCode}
+                  </p>
+                </div>
+                <span className="text-xs font-mono text-slate-500 tabular-nums">
+                  {activeTenant.activeTerm}
+                </span>
+              </div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={deptChartData}
+                    margin={{ top: 8, right: 12, left: -12, bottom: 4 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis
+                      dataKey="department"
+                      tick={{ fontSize: 12, fill: "#475569" }}
+                      axisLine={{ stroke: "#cbd5e1" }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      allowDecimals={false}
+                      tick={{ fontSize: 12, fill: "#475569" }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "#ffffff",
+                        borderColor: "#e2e8f0",
+                        borderRadius: "8px",
+                        fontSize: "12px",
+                      }}
+                    />
+                    <Bar
+                      dataKey="Students"
+                      fill={primaryHex}
+                      radius={[6, 6, 0, 0]}
+                      barSize={30}
+                    />
+                    <Bar
+                      dataKey="Courses"
+                      fill={secondaryHex}
+                      radius={[6, 6, 0, 0]}
+                      barSize={30}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2 bg-white border border-slate-200 rounded-lg p-5">
-                <h3 className="text-sm font-semibold text-slate-900 mb-4">
-                  Department / Group Footprint ({activeTenant.shortCode})
-                </h3>
-                <div className="h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={metrics.deptChartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <XAxis dataKey="department" tick={{ fontSize: 12 }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                      <Tooltip />
-                      <Bar
-                        dataKey="students"
-                        name="Students"
-                        fill="#0f766e"
-                        radius={[4, 4, 0, 0]}
-                      />
-                      <Bar
-                        dataKey="courses"
-                        name="Courses"
-                        fill="#64748b"
-                        radius={[4, 4, 0, 0]}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+            {/* Right 4 Columns: Action Center & Audit Feed */}
+            <div className="lg:col-span-4 erp-card p-5 flex flex-col justify-between space-y-4">
+              <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    Recent Audit Activity
-                  </h3>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Action Center
+                  </h2>
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Priority Queue
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
                   <button
                     type="button"
-                    onClick={() => setActiveTab("audit")}
-                    className="text-xs font-medium text-emerald-700 hover:underline"
+                    onClick={() => setActiveTab("admissions")}
+                    className="w-full flex items-center justify-between gap-3 p-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-left transition-colors cursor-pointer"
                   >
-                    View all
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <Clock className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900">
+                          {stats.pendingAdmissions} Applicants Pending Review
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Verify documents &amp; approve enrollments
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("assign")}
+                    className="w-full flex items-center justify-between gap-3 p-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-left transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-slate-900">
+                          {stats.shortageCount} Attendance Gate Shortages
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Issue documented medical waivers
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
                   </button>
                 </div>
-                <div className="space-y-3">
-                  {tenantAuditLogs.slice(0, 5).map((log) => (
-                    <div
-                      key={log.id}
-                      className="pb-3 border-b border-slate-100 last:border-0 last:pb-0 text-xs"
-                    >
-                      <div className="flex items-center justify-between text-slate-500">
-                        <span className="font-mono font-semibold text-slate-700">
-                          {log.action}
-                        </span>
-                        <span className="font-mono tabular-nums">
-                          {log.timestamp}
-                        </span>
+              </div>
+
+              <div className="pt-3 border-t border-slate-200 space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Recent Audit Activity
+                </p>
+                {tenantAuditLogs.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-2">
+                    No mutations recorded yet in this session.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {tenantAuditLogs.slice(0, 3).map((log) => (
+                      <div
+                        key={log.id}
+                        className="flex items-start gap-2 text-xs text-slate-600"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                        <span className="truncate">{log.detail || log.action}</span>
                       </div>
-                      <p className="text-slate-700 mt-1">{log.detail}</p>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>
-        )}
 
-        {activeTab === "users" && <UserList />}
-        {activeTab === "courses" && <AllCourse />}
-        {activeTab === "assignments" && <AssignCourse />}
-        {activeTab === "admissions" && <AdmissionPipeline />}
-
-        {activeTab === "audit" && (
-          <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {/* Bottom Actionable Queue Table */}
+          <div className="erp-card overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-semibold text-slate-900">
-                  System Audit Logs
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Admission Pipeline Snapshot
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Immutable tenant-scoped record of administrative, grading, and financial mutations
+                  Latest prospective students awaiting stage transition
                 </p>
               </div>
-              <div className="relative w-full sm:w-72">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  value={auditSearch}
-                  onChange={(e) => setAuditSearch(e.target.value)}
-                  placeholder="Filter audit logs..."
-                  className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
-                />
-              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab("admissions")}
+                className="text-xs font-semibold text-tenant hover:underline cursor-pointer"
+              >
+                Open Kanban Pipeline →
+              </button>
             </div>
-
-            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                    <tr>
-                      <th className="px-4 py-3">Timestamp</th>
-                      <th className="px-4 py-3">Actor</th>
-                      <th className="px-4 py-3">Event</th>
-                      <th className="px-4 py-3">Detail</th>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-slate-50/60 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                  <tr>
+                    <th className="px-4 py-2.5">Applicant</th>
+                    <th className="px-4 py-2.5">{vocab.unitLabel}</th>
+                    <th className="px-4 py-2.5 text-right">SSC / Prior GPA</th>
+                    <th className="px-4 py-2.5 text-right">Test / Merit</th>
+                    <th className="px-4 py-2.5">Stage</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {tenantAdmissions.slice(0, 5).map((app) => (
+                    <tr
+                      key={app.id}
+                      onClick={() => setActiveTab("admissions")}
+                      className="hover:bg-slate-50 cursor-pointer transition-colors"
+                    >
+                      <td className="px-4 py-2.5">
+                        <div className="font-medium text-slate-900">
+                          {app.applicantName}
+                        </div>
+                        <div className="text-xs text-slate-500">{app.email}</div>
+                      </td>
+                      <td className="px-4 py-2.5 text-xs font-medium text-slate-700">
+                        {app.department}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-xs text-slate-700">
+                        {Number(app.sscGpa).toFixed(2)}
+                        {app.hscGpa ? ` / ${Number(app.hscGpa).toFixed(2)}` : ""}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums text-xs font-semibold">
+                        {app.testScore !== null ? `${app.testScore}/100` : "—"}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <StatusBadge status={app.stage} />
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {filteredLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
-                          {log.timestamp}
-                        </td>
-                        <td className="px-4 py-3 text-xs font-medium text-slate-800 whitespace-nowrap">
-                          {log.actor}
-                        </td>
-                        <td className="px-4 py-3 font-mono text-xs font-semibold text-emerald-800 whitespace-nowrap">
-                          {log.action}
-                        </td>
-                        <td className="px-4 py-3 text-xs text-slate-700">
-                          {log.detail}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {activeTab === "admissions" && <AdmissionPipeline />}
+      {activeTab === "courses" && <AllCourse />}
+      {activeTab === "assign" && <AssignCourse />}
+      {activeTab === "users" && <UserList />}
     </ERPShell>
   );
 };

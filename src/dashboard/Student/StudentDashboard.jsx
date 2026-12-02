@@ -12,6 +12,10 @@ import {
   Printer,
   Plus,
   MinusCircle,
+  ArrowUpRight,
+  ChevronDown,
+  ChevronUp,
+  HelpCircle,
 } from "lucide-react";
 import ERPShell from "../../components/Layout/ERPShell";
 import StatusBadge from "../../components/Common/StatusBadge";
@@ -22,6 +26,7 @@ import {
   PrintableMoneyReceipt,
 } from "../../components/Print/PrintableDocuments";
 import { useERPStore } from "../../contexts/ERPStoreContext";
+import { useUI } from "../../contexts/UIContext";
 import {
   calculateTotalMarks,
   getGradeForMarks,
@@ -29,16 +34,7 @@ import {
 } from "../../utils/academicEngine";
 import { evaluateAdmitCardEligibility } from "../../utils/examGatekeeper";
 import { formatBDT } from "../../utils/accountingEngine";
-
-const STUDENT_NAV = [
-  { id: "overview", label: "Academic Overview", icon: LayoutDashboard },
-  { id: "registration", label: "Course Add / Drop", icon: BookOpen },
-  { id: "routine", label: "Class Routine", icon: CalendarClock },
-  { id: "attendance", label: "Attendance Tracker", icon: ClipboardCheck },
-  { id: "transcript", label: "Transcript & CGPA", icon: GraduationCap },
-  { id: "admit", label: "Exam Admit Card", icon: ShieldCheck },
-  { id: "fees", label: "Fee Portal & Ledger", icon: Wallet },
-];
+import { getPortalDomainVocabulary } from "../../utils/portalConfig";
 
 const StudentDashboard = () => {
   const {
@@ -54,6 +50,7 @@ const StudentDashboard = () => {
     registerStudentCourse,
     dropStudentCourse,
   } = useERPStore();
+  const { addToast } = useUI();
 
   const [activeTab, setActiveTab] = useState("overview");
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
@@ -61,6 +58,25 @@ const StudentDashboard = () => {
   const [showTranscriptPrint, setShowTranscriptPrint] = useState(false);
   const [receiptToPrint, setReceiptToPrint] = useState(null);
   const [whatIfMarks, setWhatIfMarks] = useState({});
+  const [attendanceExpanded, setAttendanceExpanded] = useState(true);
+
+  const vocab = useMemo(
+    () => getPortalDomainVocabulary(activeTenant),
+    [activeTenant]
+  );
+
+  const studentNav = useMemo(
+    () => [
+      { id: "overview", label: "Academic Overview", icon: LayoutDashboard, group: "overview" },
+      { id: "registration", label: `${vocab.courseLabel} Add / Drop`, icon: BookOpen, group: "academics" },
+      { id: "routine", label: "Class Routine", icon: CalendarClock, group: "academics" },
+      { id: "attendance", label: "Attendance Tracker", icon: ClipboardCheck, group: "academics" },
+      { id: "transcript", label: vocab.transcriptNavLabel, icon: GraduationCap, group: "academics" },
+      { id: "admit", label: vocab.admitTitle, icon: ShieldCheck, group: "academics" },
+      { id: "fees", label: "Fee Portal & Ledger", icon: Wallet, group: "finance" },
+    ],
+    [vocab]
+  );
 
   const student = activeUser;
 
@@ -98,7 +114,6 @@ const StudentDashboard = () => {
   const transcript = useMemo(() => {
     if (!student) return null;
     const past = tenantPastGrades.filter((g) => g.studentId === student.id);
-    // Include current term courses as live projected term (using whatIfMarks if overridden)
     const currentTermRecords = myEnrollments.map(({ enr, course }) => {
       const liveTotal =
         typeof whatIfMarks[enr.id] === "number"
@@ -143,21 +158,38 @@ const StudentDashboard = () => {
     ...myEnrollments.map((m) => m.course.courseCode),
   ]);
 
+  const handleRequestWaiver = () => {
+    addToast({
+      title: "Attendance Waiver Guidance",
+      description:
+        "Submit medical certificate to Institution Admin → Faculty & Waivers to unblock <75% attendance courses.",
+      variant: "info",
+    });
+  };
+
   return (
-    <ERPShell navItems={STUDENT_NAV} activeTab={activeTab} onTabChange={setActiveTab}>
-      <div className="space-y-6">
+    <ERPShell navItems={studentNav} activeTab={activeTab} onTabChange={setActiveTab}>
+      <div className="space-y-6 animate-fade-up">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Student Academic Portal
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+              {activeTenant.mode} Student Portal
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              {student.name} · <span className="font-mono">{student.idNumber}</span> ·{" "}
-              {student.department} · {student.semesterLevel}
+              {student.name} ·{" "}
+              <span className="font-mono font-semibold tabular-nums text-tenant">
+                {student.idNumber}
+              </span>{" "}
+              ·{" "}
+              {String(student.semesterLevel || "").startsWith(
+                String(student.department || "")
+              )
+                ? student.semesterLevel
+                : `${vocab.unitLabel}: ${student.department} · ${student.semesterLevel}`}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <StatusBadge
               status={gateStatus.eligible ? "Cleared" : "Blocked"}
               label={
@@ -166,13 +198,21 @@ const StudentDashboard = () => {
                   : "Admit Card Blocked"
               }
             />
-            {gateStatus.currentBalance > 0 && (
+            {gateStatus.currentBalance > 0 ? (
               <button
                 type="button"
                 onClick={() => setPaymentModalOpen(true)}
-                className="px-3.5 py-1.5 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap"
+                className="px-4 py-2 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg whitespace-nowrap cursor-pointer shadow-2xs"
               >
                 Pay Dues ({formatBDT(gateStatus.currentBalance)})
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setActiveTab("admit")}
+                className="px-4 py-2 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg whitespace-nowrap cursor-pointer shadow-2xs"
+              >
+                Open Admit Card
               </button>
             )}
           </div>
@@ -181,41 +221,79 @@ const StudentDashboard = () => {
         {/* Overview Tab */}
         {activeTab === "overview" && (
           <div className="space-y-6">
+            {/* 4 KPI Stat Cards with Click-Through */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
-                <p className="text-xs text-slate-500">
-                  Cumulative {activeTenant.mode === "University" ? "CGPA" : "GPA"}
-                </p>
-                <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mt-1">
+              <button
+                type="button"
+                onClick={() => setActiveTab("transcript")}
+                className="erp-card p-5 text-left hover:border-slate-300 transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-500">
+                    Cumulative {vocab.metricLabel}
+                  </span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-tenant" />
+                </div>
+                <p className="text-2xl font-extrabold font-mono tabular-nums text-tenant mt-2">
                   {transcript.cgpa.toFixed(2)}{" "}
                   <span className="text-xs font-normal text-slate-400">
                     / {activeTenant.maxGpa.toFixed(2)}
                   </span>
                 </p>
-              </div>
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
-                <p className="text-xs text-slate-500">Earned / Attempted Credits</p>
-                <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab("registration")}
+                className="erp-card p-5 text-left hover:border-slate-300 transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-500">
+                    Earned / Attempted {vocab.creditUnitPlural}
+                  </span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-tenant" />
+                </div>
+                <p className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 mt-2">
                   {transcript.earnedCredits}{" "}
                   <span className="text-sm font-normal text-slate-400">
                     / {transcript.attemptedCredits}
                   </span>
                 </p>
-              </div>
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
-                <p className="text-xs text-slate-500">Average Attendance</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab("attendance")}
+                className="erp-card p-5 text-left hover:border-slate-300 transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-500">
+                    Average Attendance
+                  </span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-tenant" />
+                </div>
                 <p
-                  className={`text-2xl font-bold font-mono tabular-nums mt-1 ${
+                  className={`text-2xl font-extrabold font-mono tabular-nums mt-2 ${
                     avgAttendance < 75 ? "text-rose-700" : "text-slate-900"
                   }`}
                 >
                   {avgAttendance}%
                 </p>
-              </div>
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
-                <p className="text-xs text-slate-500">Ledger Balance</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab("fees")}
+                className="erp-card p-5 text-left hover:border-slate-300 transition-all cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-500">
+                    Ledger Balance
+                  </span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-tenant" />
+                </div>
                 <p
-                  className={`text-2xl font-bold font-mono tabular-nums mt-1 ${
+                  className={`text-2xl font-extrabold font-mono tabular-nums mt-2 ${
                     gateStatus.currentBalance > 0
                       ? "text-rose-700"
                       : "text-emerald-700"
@@ -223,78 +301,126 @@ const StudentDashboard = () => {
                 >
                   {formatBDT(gateStatus.currentBalance)}
                 </p>
-              </div>
+              </button>
             </div>
 
-            {/* Actionable Gate Diagnostic Summary */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+            {/* Asymmetric 8/4 Middle Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Left 8 Cols: Active Courses & Attendance Health */}
+              <div className="lg:col-span-8 erp-card p-5 space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    Active Courses ({myEnrollments.length})
-                  </h3>
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Active Term Course Standing ({myEnrollments.length})
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Real-time attendance percentage vs 75% exam eligibility
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setActiveTab("registration")}
-                    className="text-xs font-medium text-emerald-700 hover:underline"
+                    className="text-xs font-semibold text-tenant hover:underline cursor-pointer"
                   >
-                    Manage Add/Drop
+                    Manage Add/Drop →
                   </button>
                 </div>
+
                 <div className="divide-y divide-slate-100">
                   {gateStatus.courseChecks.map((c) => (
                     <div
                       key={c.courseId}
-                      className="py-2.5 flex items-center justify-between text-xs"
+                      className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                     >
-                      <div>
-                        <span className="font-mono font-semibold text-slate-800 mr-2">
-                          {c.courseCode}
-                        </span>
-                        <span className="text-slate-700">{c.courseName}</span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-tenant">
+                            {c.courseCode}
+                          </span>
+                          <span className="text-sm font-medium text-slate-900 truncate">
+                            {c.courseName}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+                          {c.attendedSessions}/{c.totalSessions} sessions attended
+                        </p>
                       </div>
-                      <span
-                        className={`font-mono font-semibold tabular-nums ${
-                          c.passed ? "text-emerald-700" : "text-rose-700"
-                        }`}
-                      >
-                        {c.attendancePercent}%
-                      </span>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <div className="w-28 h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              c.passed ? "bg-emerald-600" : "bg-rose-500"
+                            }`}
+                            style={{
+                              width: `${Math.min(100, c.attendancePercent)}%`,
+                            }}
+                          />
+                        </div>
+                        <span
+                          className={`font-mono text-xs font-bold tabular-nums w-12 text-right ${
+                            c.passed ? "text-emerald-700" : "text-rose-700"
+                          }`}
+                        >
+                          {c.attendancePercent}%
+                        </span>
+                      </div>
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    Exam Clearance Checklist
-                  </h3>
+              {/* Right 4 Cols: Exam Gatekeeper Action Center */}
+              <div className="lg:col-span-4 erp-card p-5 flex flex-col justify-between space-y-4">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-slate-900">
+                      Exam Clearance Checklist
+                    </h2>
+                    <StatusBadge
+                      status={gateStatus.eligible ? "Cleared" : "Blocked"}
+                    />
+                  </div>
+                  <div className="space-y-2.5">
+                    {gateStatus.diagnosticChecklist.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-start gap-2.5 text-xs p-3 rounded-lg border border-slate-200 bg-slate-50/70"
+                      >
+                        {item.passed ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                        ) : (
+                          <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                        )}
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900">
+                            {item.label}
+                          </p>
+                          <p className="text-slate-600 mt-0.5 leading-relaxed">
+                            {item.detail}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-2 space-y-2">
+                  {gateStatus.currentBalance > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setPaymentModalOpen(true)}
+                      className="w-full px-4 py-2 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg cursor-pointer"
+                    >
+                      Pay Dues Now ({formatBDT(gateStatus.currentBalance)})
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setActiveTab("admit")}
-                    className="text-xs font-medium text-emerald-700 hover:underline"
+                    className="w-full px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200 cursor-pointer"
                   >
-                    Open Admit Card
+                    Open Admit Card Gatekeeper
                   </button>
-                </div>
-                <div className="space-y-2.5">
-                  {gateStatus.diagnosticChecklist.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-start gap-2.5 text-xs p-2.5 rounded border border-slate-100 bg-slate-50"
-                    >
-                      {item.passed ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                      ) : (
-                        <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                      )}
-                      <div>
-                        <p className="font-semibold text-slate-900">{item.label}</p>
-                        <p className="text-slate-600 mt-0.5">{item.detail}</p>
-                      </div>
-                    </div>
-                  ))}
                 </div>
               </div>
             </div>
@@ -304,17 +430,17 @@ const StudentDashboard = () => {
         {/* Course Registration / Add-Drop */}
         {activeTab === "registration" && (
           <div className="space-y-6">
-            <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-              <h2 className="text-base font-semibold text-slate-900">
-                Registered Courses — {activeTenant.activeTerm}
+            <div className="erp-card p-5 space-y-3">
+              <h2 className="text-base font-bold text-slate-900">
+                Registered {vocab.coursePlural} — {activeTenant.activeTerm}
               </h2>
               <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left border border-slate-200">
+                <table className="w-full text-sm text-left border border-slate-200 rounded-lg overflow-hidden">
                   <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
                     <tr>
                       <th className="px-4 py-2.5">Code</th>
-                      <th className="px-4 py-2.5">Course Title</th>
-                      <th className="px-4 py-2.5 text-right">Credits</th>
+                      <th className="px-4 py-2.5">{vocab.courseLabel} Title</th>
+                      <th className="px-4 py-2.5 text-right">{vocab.creditUnitPlural}</th>
                       <th className="px-4 py-2.5">Instructor</th>
                       <th className="px-4 py-2.5 text-right">Action</th>
                     </tr>
@@ -322,7 +448,7 @@ const StudentDashboard = () => {
                   <tbody className="divide-y divide-slate-200">
                     {myEnrollments.map(({ enr, course, faculty }) => (
                       <tr key={enr.id}>
-                        <td className="px-4 py-2.5 font-mono text-xs font-semibold">
+                        <td className="px-4 py-2.5 font-mono text-xs font-semibold text-tenant">
                           {course.courseCode}
                         </td>
                         <td className="px-4 py-2.5 font-medium text-slate-900">
@@ -332,16 +458,23 @@ const StudentDashboard = () => {
                           {course.credits}
                         </td>
                         <td className="px-4 py-2.5 text-xs text-slate-600">
-                          {faculty?.name || "TBA"}
+                          {faculty?.name || course.facultyName || "TBA"}
                         </td>
                         <td className="px-4 py-2.5 text-right">
                           <button
                             type="button"
-                            onClick={() => dropStudentCourse(student.id, course.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded hover:bg-rose-100"
+                            onClick={() => {
+                              dropStudentCourse(student.id, course.id);
+                              addToast({
+                                title: `${vocab.courseLabel} Dropped`,
+                                description: `${course.courseCode} removed from registration.`,
+                                variant: "warning",
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-md hover:bg-rose-100 cursor-pointer"
                           >
                             <MinusCircle className="w-3.5 h-3.5" />
-                            Drop Course
+                            Drop
                           </button>
                         </td>
                       </tr>
@@ -351,16 +484,16 @@ const StudentDashboard = () => {
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
-              <h3 className="text-base font-semibold text-slate-900">
-                Available Courses to Add (Per-Credit Tuition:{" "}
-                <span className="font-mono">
+            <div className="erp-card p-5 space-y-3">
+              <h3 className="text-base font-bold text-slate-900">
+                Available {vocab.coursePlural} to Add (Per-{vocab.creditUnitLabel} Fee:{" "}
+                <span className="font-mono tabular-nums text-tenant">
                   {formatBDT(activeTenant.feeStructure.perCreditTuition)}
                 </span>
                 )
               </h3>
               <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left border border-slate-200">
+                <table className="w-full text-sm text-left border border-slate-200 rounded-lg overflow-hidden">
                   <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
                     <tr>
                       <th className="px-4 py-2.5">Code</th>
@@ -379,7 +512,7 @@ const StudentDashboard = () => {
                         completedCodes.has(course.prerequisite);
                       return (
                         <tr key={course.id}>
-                          <td className="px-4 py-2.5 font-mono text-xs font-semibold">
+                          <td className="px-4 py-2.5 font-mono text-xs font-semibold text-tenant">
                             {course.courseCode}
                           </td>
                           <td className="px-4 py-2.5 font-medium text-slate-900">
@@ -402,10 +535,15 @@ const StudentDashboard = () => {
                           <td className="px-4 py-2.5 text-right">
                             <button
                               type="button"
-                              onClick={() =>
-                                registerStudentCourse(student.id, course.id)
-                              }
-                              className="inline-flex items-center gap-1 px-3 py-1 text-xs font-medium text-white bg-emerald-700 rounded hover:bg-emerald-800"
+                              onClick={() => {
+                                registerStudentCourse(student.id, course.id);
+                                addToast({
+                                  title: "Course Registered",
+                                  description: `${course.courseCode} added & tuition billed.`,
+                                  variant: "success",
+                                });
+                              }}
+                              className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-md cursor-pointer"
                             >
                               <Plus className="w-3.5 h-3.5" />
                               Add Course
@@ -423,9 +561,9 @@ const StudentDashboard = () => {
 
         {/* Weekly Class Routine */}
         {activeTab === "routine" && (
-          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+          <div className="erp-card p-5 space-y-4">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-bold text-slate-900">
                 Weekly Class Routine (Sunday – Thursday Academic Week)
               </h2>
               <p className="text-xs text-slate-500">
@@ -440,9 +578,9 @@ const StudentDashboard = () => {
                 return (
                   <div
                     key={day}
-                    className="border border-slate-200 rounded-md p-3 bg-slate-50 space-y-2.5"
+                    className="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-2.5"
                   >
-                    <h4 className="text-xs font-bold text-slate-900 pb-1.5 border-b border-slate-200">
+                    <h3 className="text-xs font-bold text-slate-900 pb-1.5 border-b border-slate-200">
                       {day === "Sun"
                         ? "Sunday"
                         : day === "Mon"
@@ -452,7 +590,7 @@ const StudentDashboard = () => {
                         : day === "Wed"
                         ? "Wednesday"
                         : "Thursday"}
-                    </h4>
+                    </h3>
                     {dayCourses.length === 0 ? (
                       <p className="text-xs text-slate-400 py-4 text-center">
                         No scheduled classes
@@ -461,9 +599,9 @@ const StudentDashboard = () => {
                       dayCourses.map(({ course, faculty }) => (
                         <div
                           key={course.id}
-                          className="p-2.5 bg-white border border-slate-200 rounded text-xs space-y-1"
+                          className="p-2.5 bg-white border border-slate-200 rounded-lg text-xs space-y-1 shadow-2xs"
                         >
-                          <p className="font-mono font-semibold text-emerald-800">
+                          <p className="font-mono font-bold text-tenant">
                             {course.courseCode}
                           </p>
                           <p className="font-medium text-slate-900">
@@ -471,7 +609,8 @@ const StudentDashboard = () => {
                           </p>
                           <p className="text-slate-500">{course.schedule}</p>
                           <p className="text-slate-500">
-                            Room {course.room} · {faculty?.name}
+                            Room {course.room} ·{" "}
+                            {faculty?.name || course.facultyName || "TBA"}
                           </p>
                         </div>
                       ))
@@ -485,24 +624,24 @@ const StudentDashboard = () => {
 
         {/* Attendance Tracker */}
         {activeTab === "attendance" && (
-          <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+          <div className="erp-card p-5 space-y-4">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-bold text-slate-900">
                 Course Attendance Tracker (75% Exam Eligibility Rule)
               </h2>
               <p className="text-xs text-slate-500">
                 Students below 75% require an Admin-approved Medical/Official Waiver
               </p>
             </div>
-            <div className="space-y-4">
+            <div className="space-y-3">
               {gateStatus.courseChecks.map((c) => (
                 <div
                   key={c.courseId}
-                  className="p-4 border border-slate-200 rounded-md space-y-2"
+                  className="p-4 border border-slate-200 rounded-xl space-y-2"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="font-mono text-xs font-semibold text-slate-800 mr-2">
+                      <span className="font-mono text-xs font-bold text-tenant mr-2">
                         {c.courseCode}
                       </span>
                       <span className="text-sm font-semibold text-slate-900">
@@ -536,7 +675,7 @@ const StudentDashboard = () => {
                     />
                   </div>
                   {c.waiver && (
-                    <p className="text-xs text-teal-800">
+                    <p className="text-xs text-tenant font-medium">
                       Waiver Note: {c.waiver.reason} ({c.waiver.grantedAt})
                     </p>
                   )}
@@ -549,40 +688,36 @@ const StudentDashboard = () => {
         {/* Transcript & Live SGPA/CGPA Calculator */}
         {activeTab === "transcript" && (
           <div className="space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-slate-200 rounded-lg p-5">
+            <div className="erp-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold text-slate-900">
-                  Live Academic Transcript & SGPA / CGPA Calculator
+                <h2 className="text-base font-bold text-slate-900">
+                  {vocab.transcriptTitle} &amp; {vocab.metricLabel} Calculator
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Adjust active term projected marks below to simulate target CGPA (
-                  {activeTenant.mode === "University"
-                    ? "UGC 4.00 Scale"
-                    : "NCTB 5.00 Scale"}
-                  )
+                  {vocab.transcriptSubtitle} · Adjust projected marks below to
+                  simulate target {vocab.metricLabel}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowTranscriptPrint(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg whitespace-nowrap cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
-                Print Official Transcript
+                Print {vocab.transcriptNavLabel}
               </button>
             </div>
 
-            {/* Interactive What-If Simulator */}
             {myEnrollments.length > 0 && (
-              <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+              <div className="erp-card p-5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    What-If Active Semester Marks Simulator
+                  <h3 className="text-sm font-bold text-slate-900">
+                    What-If Active {vocab.termLabel} Marks Simulator
                   </h3>
                   <button
                     type="button"
                     onClick={() => setWhatIfMarks({})}
-                    className="text-xs text-emerald-700 font-medium hover:underline"
+                    className="text-xs text-tenant font-semibold hover:underline cursor-pointer"
                   >
                     Reset to Actual Marks
                   </button>
@@ -598,13 +733,13 @@ const StudentDashboard = () => {
                     return (
                       <div
                         key={enr.id}
-                        className="p-3 border border-slate-200 rounded bg-slate-50 space-y-2"
+                        className="p-3 border border-slate-200 rounded-lg bg-slate-50 space-y-2"
                       >
                         <div className="flex items-center justify-between text-xs">
-                          <span className="font-mono font-semibold">
+                          <span className="font-mono font-bold text-tenant">
                             {course.courseCode}
                           </span>
-                          <span className="font-mono font-bold text-emerald-800">
+                          <span className="font-mono font-bold tabular-nums text-slate-900">
                             {val} · {grade.letter} ({grade.point.toFixed(2)})
                           </span>
                         </div>
@@ -619,7 +754,7 @@ const StudentDashboard = () => {
                               [enr.id]: Number(e.target.value),
                             }))
                           }
-                          className="w-full accent-emerald-700"
+                          className="w-full accent-tenant"
                         />
                       </div>
                     );
@@ -628,20 +763,17 @@ const StudentDashboard = () => {
               </div>
             )}
 
-            {/* Semester-by-semester breakdown */}
             <div className="space-y-4">
               {transcript.semesters.map((sem) => (
-                <div
-                  key={sem.semester}
-                  className="bg-white border border-slate-200 rounded-lg overflow-hidden"
-                >
+                <div key={sem.semester} className="erp-card overflow-hidden">
                   <div className="flex items-center justify-between px-5 py-3 bg-slate-50 border-b border-slate-200">
-                    <span className="text-sm font-semibold text-slate-900">
+                    <span className="text-sm font-bold text-slate-900">
                       {sem.semester}
                     </span>
                     <span className="text-xs font-mono tabular-nums font-semibold text-slate-800">
-                      SGPA: {sem.sgpa.toFixed(2)} · Earned: {sem.earnedCredits}/
-                      {sem.attemptedCredits} Credits
+                      {vocab.termMetricLabel}: {sem.sgpa.toFixed(2)} · Earned:{" "}
+                      {sem.earnedCredits}/{sem.attemptedCredits}{" "}
+                      {vocab.creditUnitPlural}
                     </span>
                   </div>
                   <div className="overflow-x-auto">
@@ -649,8 +781,8 @@ const StudentDashboard = () => {
                       <thead className="bg-white border-b border-slate-200 text-xs text-slate-500">
                         <tr>
                           <th className="px-4 py-2">Code</th>
-                          <th className="px-4 py-2">Course</th>
-                          <th className="px-4 py-2 text-right">Credits</th>
+                          <th className="px-4 py-2">{vocab.courseLabel}</th>
+                          <th className="px-4 py-2 text-right">{vocab.creditUnitPlural}</th>
                           <th className="px-4 py-2 text-right">Marks</th>
                           <th className="px-4 py-2 text-center">Grade</th>
                           <th className="px-4 py-2 text-right">Grade Point</th>
@@ -659,7 +791,7 @@ const StudentDashboard = () => {
                       <tbody className="divide-y divide-slate-100">
                         {sem.courses.map((c, idx) => (
                           <tr key={`${c.courseCode}-${idx}`}>
-                            <td className="px-4 py-2 font-mono text-xs">
+                            <td className="px-4 py-2 font-mono text-xs font-semibold text-tenant">
                               {c.courseCode}
                             </td>
                             <td className="px-4 py-2">{c.courseName}</td>
@@ -670,13 +802,10 @@ const StudentDashboard = () => {
                               {c.totalMarks}
                             </td>
                             <td className="px-4 py-2 text-center font-semibold">
-                              <span
-                                className={
-                                  c.isFailed ? "text-rose-700" : "text-slate-900"
-                                }
-                              >
-                                {c.letterGrade}
-                              </span>
+                              <StatusBadge
+                                status={c.isFailed ? "Blocked" : "Cleared"}
+                                label={c.letterGrade}
+                              />
                             </td>
                             <td className="px-4 py-2 text-right font-mono tabular-nums">
                               {c.gradePoint.toFixed(2)}
@@ -692,17 +821,16 @@ const StudentDashboard = () => {
           </div>
         )}
 
-        {/* Exam Admit Card Gatekeeper */}
+        {/* Exam Admit Card 2-Step Gatekeeper */}
         {activeTab === "admit" && (
-          <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
+          <div className="erp-card p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
               <div>
-                <h2 className="text-lg font-semibold text-slate-900">
-                  Examination Admit Card Gatekeeper
+                <h2 className="text-lg font-bold text-slate-900">
+                  {vocab.admitTitle} Gatekeeper
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Requires &ge; 75% course attendance (or Admin waiver) AND ৳0
-                  outstanding ledger balance
+                  {vocab.gateSubtitle}
                 </p>
               </div>
               <StatusBadge
@@ -715,62 +843,150 @@ const StudentDashboard = () => {
               />
             </div>
 
-            <div className="space-y-3">
-              {gateStatus.diagnosticChecklist.map((item) => (
-                <div
-                  key={item.id}
-                  className={`flex items-start justify-between gap-4 p-4 border rounded-md ${
-                    item.passed
-                      ? "bg-emerald-50/50 border-emerald-200"
-                      : "bg-rose-50/60 border-rose-200"
-                  }`}
-                >
-                  <div className="flex items-start gap-3">
-                    {item.passed ? (
-                      <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-                    ) : (
-                      <XCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                    )}
-                    <div>
-                      <h4 className="text-sm font-semibold text-slate-900">
-                        {item.label}
-                      </h4>
-                      <p className="text-xs text-slate-700 mt-1">{item.detail}</p>
-                    </div>
+            {/* Step 1: Attendance Clearance with Expandable Breakdown */}
+            <div
+              className={`border rounded-xl overflow-hidden ${
+                gateStatus.attendancePassed
+                  ? "border-emerald-200 bg-emerald-50/40"
+                  : "border-rose-200 bg-rose-50/40"
+              }`}
+            >
+              <div className="p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  {gateStatus.attendancePassed ? (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                  ) : (
+                    <XCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                  )}
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Step 1: Course Attendance Threshold (&ge;75%)
+                    </h3>
+                    <p className="text-xs text-slate-700 mt-0.5">
+                      {gateStatus.attendancePassed
+                        ? "All enrolled courses satisfy the 75% requirement or have an Admin waiver."
+                        : "One or more courses are below 75% attendance."}
+                    </p>
                   </div>
-                  {item.id === "finance" && !item.passed && (
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {!gateStatus.attendancePassed && (
                     <button
                       type="button"
-                      onClick={() => setPaymentModalOpen(true)}
-                      className="px-3.5 py-2 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap shrink-0"
+                      onClick={handleRequestWaiver}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 bg-amber-100 border border-amber-300 rounded-lg hover:bg-amber-200 cursor-pointer whitespace-nowrap"
                     >
-                      Pay {formatBDT(gateStatus.currentBalance)} Now
+                      <HelpCircle className="w-3.5 h-3.5" />
+                      Request Attendance Waiver
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setAttendanceExpanded((prev) => !prev)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+                  >
+                    {attendanceExpanded ? "Hide Courses" : "Course Breakdown"}
+                    {attendanceExpanded ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
                 </div>
-              ))}
+              </div>
+
+              {attendanceExpanded && (
+                <div className="px-4 pb-4 space-y-2 border-t border-slate-200/70 pt-3 bg-white/80">
+                  {gateStatus.courseChecks.map((c) => (
+                    <div
+                      key={c.courseId}
+                      className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-slate-50 border border-slate-200/80"
+                    >
+                      <div>
+                        <span className="font-mono font-bold text-tenant mr-2">
+                          {c.courseCode}
+                        </span>
+                        <span className="text-slate-800">{c.courseName}</span>
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-mono tabular-nums font-semibold">
+                          {c.attendancePercent}%
+                        </span>
+                        <StatusBadge
+                          status={
+                            c.waiver ? "Waived" : c.passed ? "Cleared" : "Blocked"
+                          }
+                          label={
+                            c.waiver
+                              ? "Waived"
+                              : c.passed
+                              ? "Passed"
+                              : "Shortage"
+                          }
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Step 2: Financial Clearance */}
+            <div
+              className={`flex flex-wrap items-center justify-between gap-4 p-4 border rounded-xl ${
+                gateStatus.financePassed
+                  ? "border-emerald-200 bg-emerald-50/40"
+                  : "border-rose-200 bg-rose-50/40"
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                {gateStatus.financePassed ? (
+                  <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                ) : (
+                  <XCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                )}
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Step 2: Financial Ledger Clearance (৳0 Outstanding)
+                  </h3>
+                  <p className="text-xs text-slate-700 mt-0.5 font-mono tabular-nums">
+                    Current Balance: {formatBDT(gateStatus.currentBalance)}
+                  </p>
+                </div>
+              </div>
+
+              {!gateStatus.financePassed && (
+                <button
+                  type="button"
+                  onClick={() => setPaymentModalOpen(true)}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg whitespace-nowrap cursor-pointer shadow-xs"
+                >
+                  Pay Dues Now ({formatBDT(gateStatus.currentBalance)})
+                </button>
+              )}
             </div>
 
             {gateStatus.eligible ? (
-              <div className="flex items-center justify-between p-4 bg-slate-50 border border-slate-200 rounded-md">
-                <div className="text-xs text-slate-700">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-tenant-tint border border-tenant-soft rounded-xl">
+                <div className="text-xs text-slate-800">
                   All examination eligibility rules satisfied for{" "}
-                  <strong>{activeTenant.activeTerm}</strong>.
+                  <strong>{activeTenant.activeTerm}</strong>. Your official A4
+                  Admit Card is ready.
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowAdmitPrint(true)}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg whitespace-nowrap cursor-pointer shadow-xs"
                 >
                   <Printer className="w-4 h-4" />
-                  Generate Printable Admit Card
+                  Preview &amp; Print Official Admit Card
                 </button>
               </div>
             ) : (
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-600">
-                Admit Card generation is locked until all diagnostic checks pass.
-                {!gateStatus.attendancePassed &&
-                  " For attendance shortages, switch to the Institution Admin portal → Faculty & Waivers to grant a Medical Waiver, or mark Present in the Teacher portal."}
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
+                Admit Card printing stays locked until both Step 1 and Step 2
+                requirements pass.
               </div>
             )}
           </div>
@@ -780,29 +996,29 @@ const StudentDashboard = () => {
         {activeTab === "fees" && (
           <div className="space-y-5">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
+              <div className="erp-card p-4">
                 <p className="text-xs text-slate-500">Total Billed (DEBIT)</p>
-                <p className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                <p className="text-xl font-extrabold font-mono tabular-nums text-slate-900 mt-1">
                   {formatBDT(gateStatus.ledgerSummary.totalDebits)}
                 </p>
               </div>
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
+              <div className="erp-card p-4">
                 <p className="text-xs text-slate-500">Total Paid</p>
-                <p className="text-xl font-bold font-mono tabular-nums text-emerald-700 mt-1">
+                <p className="text-xl font-extrabold font-mono tabular-nums text-emerald-700 mt-1">
                   {formatBDT(gateStatus.ledgerSummary.totalPayments)}
                 </p>
               </div>
-              <div className="bg-white border border-slate-200 rounded-lg p-4">
-                <p className="text-xs text-slate-500">Waivers & Scholarships</p>
-                <p className="text-xl font-bold font-mono tabular-nums text-teal-700 mt-1">
+              <div className="erp-card p-4">
+                <p className="text-xs text-slate-500">Waivers &amp; Scholarships</p>
+                <p className="text-xl font-extrabold font-mono tabular-nums text-tenant mt-1">
                   {formatBDT(gateStatus.ledgerSummary.totalWaivers)}
                 </p>
               </div>
-              <div className="bg-white border border-slate-200 rounded-lg p-4 flex items-center justify-between">
+              <div className="erp-card p-4 flex items-center justify-between gap-2">
                 <div>
                   <p className="text-xs text-slate-500">Current Balance</p>
                   <p
-                    className={`text-xl font-bold font-mono tabular-nums mt-1 ${
+                    className={`text-xl font-extrabold font-mono tabular-nums mt-1 ${
                       gateStatus.currentBalance > 0
                         ? "text-rose-700"
                         : "text-emerald-700"
@@ -814,16 +1030,16 @@ const StudentDashboard = () => {
                 <button
                   type="button"
                   onClick={() => setPaymentModalOpen(true)}
-                  className="px-3 py-2 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap"
+                  className="px-3.5 py-2 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg whitespace-nowrap cursor-pointer"
                 >
                   Pay Online
                 </button>
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="erp-card overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-slate-900">
+                <h3 className="text-sm font-bold text-slate-900">
                   Double-Entry Student Financial Ledger
                 </h3>
                 <StatusBadge status={gateStatus.ledgerSummary.status} />
@@ -871,7 +1087,7 @@ const StudentDashboard = () => {
                             <button
                               type="button"
                               onClick={() => setReceiptToPrint(entry)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded hover:bg-emerald-100"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-tenant bg-tenant-tint border border-tenant-soft rounded-md hover:opacity-90 cursor-pointer"
                             >
                               <Printer className="w-3 h-3" />
                               Receipt

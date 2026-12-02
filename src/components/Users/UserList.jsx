@@ -1,11 +1,16 @@
 import React, { useState, useMemo } from "react";
-import { Search, Plus, Edit2, RefreshCw, X } from "lucide-react";
+import { Search, Plus, Edit2, RefreshCw, X, Users } from "lucide-react";
 import { useERPStore } from "../../contexts/ERPStoreContext";
+import { useUI } from "../../contexts/UIContext";
+import { getInitials } from "../../utils/i18n";
 import StatusBadge from "../Common/StatusBadge";
+import { getPortalDomainVocabulary } from "../../utils/portalConfig";
 
 const UserList = () => {
   const { activeTenant, tenantUsers, createUser, updateUser, toggleUserStatus } =
     useERPStore();
+  const { addToast } = useUI();
+  const vocab = getPortalDomainVocabulary(activeTenant);
 
   const [searchTerm, setSearchTerm] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
@@ -79,27 +84,37 @@ const UserList = () => {
     e.preventDefault();
     if (editingUser) {
       updateUser(editingUser.id, formData);
+      addToast({
+        title: "Account Updated",
+        description: `${formData.name} (${formData.idNumber}) saved.`,
+        variant: "success",
+      });
     } else {
       createUser(formData);
+      addToast({
+        title: "Account Provisioned",
+        description: `${formData.name} added to ${activeTenant.shortCode}.`,
+        variant: "success",
+      });
     }
     setModalOpen(false);
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 animate-fade-up">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900">
-            User & Role Management
-          </h2>
-          <p className="text-xs text-slate-500">
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+            {vocab.peopleNavLabel} Directory
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
             {tenantUsers.length} total accounts in {activeTenant.name}
           </p>
         </div>
         <button
           type="button"
           onClick={openCreateModal}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Add User Account
@@ -107,7 +122,7 @@ const UserList = () => {
       </div>
 
       {/* Search & Filters */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-white p-3.5 border border-slate-200 rounded-lg">
+      <div className="erp-card p-3.5 grid grid-cols-1 md:grid-cols-4 gap-3">
         <div className="md:col-span-2 relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
@@ -115,25 +130,27 @@ const UserList = () => {
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Search by name, ID number, email, or department..."
-            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg ring-tenant"
           />
         </div>
         <select
+          aria-label="Filter users by role"
           value={roleFilter}
           onChange={(e) => setRoleFilter(e.target.value)}
-          className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+          className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white ring-tenant"
         >
           <option value="all">All Roles</option>
           <option value="student">Students</option>
           <option value="teacher">Teachers / Faculty</option>
-          <option value="accounts">Accounts & Finance</option>
+          <option value="accounts">Accounts &amp; Finance</option>
           <option value="iqac">IQAC / OBE Coordinator</option>
           <option value="admin">Institution Admin</option>
         </select>
         <select
+          aria-label="Filter users by status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+          className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white ring-tenant"
         >
           <option value="all">All Statuses</option>
           <option value="Active">Active</option>
@@ -143,15 +160,15 @@ const UserList = () => {
       </div>
 
       {/* Table */}
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <div className="erp-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
               <tr>
                 <th className="px-4 py-3">ID Number</th>
-                <th className="px-4 py-3">Full Name & Email</th>
+                <th className="px-4 py-3">Full Name &amp; Email</th>
                 <th className="px-4 py-3">Role</th>
-                <th className="px-4 py-3">Department / Level</th>
+                <th className="px-4 py-3">{vocab.unitLabel} / Level</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
@@ -159,25 +176,38 @@ const UserList = () => {
             <tbody className="divide-y divide-slate-200">
               {filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan="6" className="px-4 py-10 text-center text-slate-500">
+                    <Users className="w-7 h-7 text-slate-300 mx-auto mb-2" />
                     No matching accounts found. Adjust filters or add a new user.
                   </td>
                 </tr>
               ) : (
                 filteredUsers.map((user) => (
                   <tr key={user.id} className="hover:bg-slate-50/80">
-                    <td className="px-4 py-3 font-mono text-xs font-medium text-slate-800 tabular-nums whitespace-nowrap">
+                    <td className="px-4 py-3 font-mono text-xs font-semibold text-tenant tabular-nums whitespace-nowrap">
                       {user.idNumber}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="font-medium text-slate-900">{user.name}</div>
-                      <div className="text-xs text-slate-500">{user.email}</div>
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-7 h-7 rounded-full bg-tenant-tint text-tenant border border-tenant-soft flex items-center justify-center text-[11px] font-bold shrink-0">
+                          {getInitials(user.name)}
+                        </div>
+                        <div>
+                          <div className="font-medium text-slate-900">
+                            {user.name}
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            {user.email}
+                          </div>
+                        </div>
+                      </div>
                     </td>
                     <td className="px-4 py-3 capitalize text-slate-700 whitespace-nowrap">
                       {user.role}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">
-                      {user.department} · {user.designation || user.semesterLevel || "Staff"}
+                      {user.department} ·{" "}
+                      {user.designation || user.semesterLevel || "Staff"}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <StatusBadge status={user.status} />
@@ -186,15 +216,22 @@ const UserList = () => {
                       <button
                         type="button"
                         onClick={() => openEditModal(user)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-100"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-100 cursor-pointer"
                       >
                         <Edit2 className="w-3 h-3" />
                         Edit
                       </button>
                       <button
                         type="button"
-                        onClick={() => toggleUserStatus(user.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded hover:bg-emerald-100"
+                        onClick={() => {
+                          toggleUserStatus(user.id);
+                          addToast({
+                            title: "Account Status Updated",
+                            description: `Cycled status for ${user.name}.`,
+                            variant: "info",
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-tenant bg-tenant-tint border border-tenant-soft rounded-md hover:opacity-90 cursor-pointer"
                         title="Cycle Active / Probation / Suspended"
                       >
                         <RefreshCw className="w-3 h-3" />
@@ -212,7 +249,7 @@ const UserList = () => {
       {/* Add / Edit Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden animate-fade-up">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 bg-slate-50">
               <h3 className="text-sm font-semibold text-slate-900">
                 {editingUser ? "Edit User & Role" : "Create New User Account"}
@@ -220,7 +257,8 @@ const UserList = () => {
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1 text-slate-500 hover:text-slate-900"
+                aria-label="Close user modal"
+                className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -234,8 +272,10 @@ const UserList = () => {
                   <input
                     type="text"
                     value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                    onChange={(e) =>
+                      setFormData({ ...formData, name: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg ring-tenant"
                     required
                   />
                 </div>
@@ -246,8 +286,10 @@ const UserList = () => {
                   <input
                     type="text"
                     value={formData.idNumber}
-                    onChange={(e) => setFormData({ ...formData, idNumber: e.target.value })}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md"
+                    onChange={(e) =>
+                      setFormData({ ...formData, idNumber: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg ring-tenant"
                     required
                   />
                 </div>
@@ -260,8 +302,10 @@ const UserList = () => {
                   <input
                     type="email"
                     value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                    onChange={(e) =>
+                      setFormData({ ...formData, email: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg ring-tenant"
                     required
                   />
                 </div>
@@ -272,8 +316,10 @@ const UserList = () => {
                   <input
                     type="text"
                     value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md"
+                    onChange={(e) =>
+                      setFormData({ ...formData, phone: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg ring-tenant"
                     required
                   />
                 </div>
@@ -285,8 +331,10 @@ const UserList = () => {
                   </label>
                   <select
                     value={formData.role}
-                    onChange={(e) => setFormData({ ...formData, role: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                    onChange={(e) =>
+                      setFormData({ ...formData, role: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white ring-tenant"
                   >
                     <option value="student">Student</option>
                     <option value="teacher">Teacher</option>
@@ -301,8 +349,10 @@ const UserList = () => {
                   </label>
                   <select
                     value={formData.department}
-                    onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                    onChange={(e) =>
+                      setFormData({ ...formData, department: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white ring-tenant"
                   >
                     {activeTenant.departments.map((d) => (
                       <option key={d} value={d}>
@@ -310,7 +360,7 @@ const UserList = () => {
                       </option>
                     ))}
                     <option value="Administration">Administration</option>
-                    <option value="Finance & Accounts">Finance & Accounts</option>
+                    <option value="Finance & Accounts">Finance &amp; Accounts</option>
                     <option value="IQAC Cell">IQAC Cell</option>
                   </select>
                 </div>
@@ -320,8 +370,10 @@ const UserList = () => {
                   </label>
                   <select
                     value={formData.status}
-                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                    onChange={(e) =>
+                      setFormData({ ...formData, status: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white ring-tenant"
                   >
                     <option value="Active">Active</option>
                     <option value="Probation">Probation</option>
@@ -333,13 +385,13 @@ const UserList = () => {
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg cursor-pointer"
                 >
                   {editingUser ? "Save Changes" : "Create Account"}
                 </button>

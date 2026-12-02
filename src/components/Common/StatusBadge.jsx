@@ -1,43 +1,147 @@
 import React from "react";
 
-const STATUS_STYLES = {
-  Cleared: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  Paid: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  Active: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  Attained: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  "Approved & Enrolled": "bg-emerald-50 text-emerald-800 border-emerald-200",
-  Reconciled: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  Present: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  CREDIT: "bg-emerald-50 text-emerald-800 border-emerald-200",
+const STATUS_CONFIG = {
+  Cleared: {
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
+  Paid: {
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
+  Active: {
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
+  Eligible: {
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
+  Attained: {
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
+  "Approved & Enrolled": {
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
+  Reconciled: {
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
+  Present: {
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
+  CREDIT: {
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
+  Waived: {
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
 
-  Partial: "bg-amber-50 text-amber-800 border-amber-200",
-  Probation: "bg-amber-50 text-amber-800 border-amber-200",
-  Pending: "bg-amber-50 text-amber-800 border-amber-200",
-  "Document Verified": "bg-amber-50 text-amber-800 border-amber-200",
-  "Admission Test Scored": "bg-teal-50 text-teal-800 border-teal-200",
-  Late: "bg-amber-50 text-amber-800 border-amber-200",
-  Waived: "bg-teal-50 text-teal-800 border-teal-200",
+  Warning: {
+    badge: "bg-amber-50 text-amber-700 border-amber-200",
+    dot: "bg-amber-500",
+  },
+  Partial: {
+    badge: "bg-amber-50 text-amber-700 border-amber-200",
+    dot: "bg-amber-500",
+  },
+  Probation: {
+    badge: "bg-amber-50 text-amber-700 border-amber-200",
+    dot: "bg-amber-500",
+  },
+  Late: {
+    badge: "bg-amber-50 text-amber-700 border-amber-200",
+    dot: "bg-amber-500",
+  },
+  "Document Verified": {
+    badge: "bg-amber-50 text-amber-700 border-amber-200",
+    dot: "bg-amber-500",
+  },
 
-  Blocked: "bg-rose-50 text-rose-800 border-rose-200",
-  Overdue: "bg-rose-50 text-rose-800 border-rose-200",
-  Suspended: "bg-rose-50 text-rose-800 border-rose-200",
-  "Below Benchmark": "bg-rose-50 text-rose-800 border-rose-200",
-  Absent: "bg-rose-50 text-rose-800 border-rose-200",
-  DEBIT: "bg-slate-100 text-slate-700 border-slate-300",
+  Blocked: {
+    badge: "bg-rose-50 text-rose-700 border-rose-200",
+    dot: "bg-rose-500",
+  },
+  Overdue: {
+    badge: "bg-rose-50 text-rose-700 border-rose-200",
+    dot: "bg-rose-500",
+  },
+  Ineligible: {
+    badge: "bg-rose-50 text-rose-700 border-rose-200",
+    dot: "bg-rose-500",
+  },
+  Suspended: {
+    badge: "bg-rose-50 text-rose-700 border-rose-200",
+    dot: "bg-rose-500",
+  },
+  "Below Benchmark": {
+    badge: "bg-rose-50 text-rose-700 border-rose-200",
+    dot: "bg-rose-500",
+  },
+  Absent: {
+    badge: "bg-rose-50 text-rose-700 border-rose-200",
+    dot: "bg-rose-500",
+  },
+  F: {
+    badge: "bg-rose-50 text-rose-700 border-rose-200",
+    dot: "bg-rose-500",
+  },
 
-  "Applicant Submitted": "bg-slate-100 text-slate-700 border-slate-200",
-  Unmapped: "bg-slate-100 text-slate-600 border-slate-200",
+  Draft: {
+    badge: "bg-sky-50 text-sky-700 border-sky-200",
+    dot: "bg-sky-500",
+  },
+  Pending: {
+    badge: "bg-sky-50 text-sky-700 border-sky-200",
+    dot: "bg-sky-500",
+  },
+  "Pending Verification": {
+    badge: "bg-sky-50 text-sky-700 border-sky-200",
+    dot: "bg-sky-500",
+  },
+  "In Review": {
+    badge: "bg-sky-50 text-sky-700 border-sky-200",
+    dot: "bg-sky-500",
+  },
+  "Applicant Submitted": {
+    badge: "bg-sky-50 text-sky-700 border-sky-200",
+    dot: "bg-sky-500",
+  },
+  "Admission Test Scored": {
+    badge: "bg-sky-50 text-sky-700 border-sky-200",
+    dot: "bg-sky-500",
+  },
+  DEBIT: {
+    badge: "bg-slate-100 text-slate-700 border-slate-200",
+    dot: "bg-slate-500",
+  },
+  Unmapped: {
+    badge: "bg-slate-100 text-slate-600 border-slate-200",
+    dot: "bg-slate-400",
+  },
 };
 
 const StatusBadge = ({ status, label }) => {
   const text = label || status;
-  const cls =
-    STATUS_STYLES[status] || "bg-slate-100 text-slate-700 border-slate-200";
+  const cfg = STATUS_CONFIG[status] || {
+    badge: "bg-slate-100 text-slate-700 border-slate-200",
+    dot: "bg-slate-500",
+  };
+
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 text-xs font-medium border rounded ${cls} whitespace-nowrap shrink-0`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold border rounded-full whitespace-nowrap shrink-0 ${cfg.badge}`}
     >
-      {text}
+      <span
+        className={`w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dot}`}
+        aria-hidden="true"
+      />
+      <span>{text}</span>
     </span>
   );
 };

@@ -14,10 +14,12 @@ import {
   Tooltip,
   ResponsiveContainer,
   ReferenceLine,
+  Legend,
 } from "recharts";
 import ERPShell from "../../components/Layout/ERPShell";
 import StatusBadge from "../../components/Common/StatusBadge";
 import { useERPStore } from "../../contexts/ERPStoreContext";
+import { useUI } from "../../contexts/UIContext";
 import {
   COURSE_OUTCOMES,
   PROGRAM_OUTCOMES,
@@ -25,9 +27,9 @@ import {
 } from "../../utils/obeEngine";
 
 const IQAC_NAV = [
-  { id: "analytics", label: "PO1–PO12 Analytics", icon: Award },
-  { id: "co-benchmark", label: "CO1–CO4 Benchmarks", icon: BarChart3 },
-  { id: "matrix", label: "CO–PO Matrix Audit", icon: Grid3X3 },
+  { id: "analytics", label: "IQAC Attainment Analytics", icon: Award, group: "quality" },
+  { id: "co-benchmark", label: "CO1–CO4 Benchmarks", icon: BarChart3, group: "quality" },
+  { id: "matrix", label: "CO–PO Heatmap", icon: Grid3X3, group: "quality" },
 ];
 
 const IQACDashboard = () => {
@@ -37,12 +39,15 @@ const IQACDashboard = () => {
     tenantEnrollments,
     obeConfigs,
     updateObeThreshold,
+    updateCoPoMatrix,
   } = useERPStore();
+  const { addToast } = useUI();
 
   const [activeTab, setActiveTab] = useState("analytics");
   const [departmentFilter, setDepartmentFilter] = useState("ALL");
 
   const threshold = activeTenant.obeThreshold || 60;
+  const themeColor = activeTenant.id === "umsc" ? "#1d4ed8" : "#0f766e";
 
   const { poChartData, courseBreakdowns } = useMemo(
     () =>
@@ -104,15 +109,21 @@ const IQACDashboard = () => {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+
+    addToast({
+      title: "Compliance Report Downloaded",
+      description: `${activeTenant.shortCode}_IQAC_OBE_Compliance_${departmentFilter}.txt`,
+      variant: "success",
+    });
   };
 
   return (
     <ERPShell navItems={IQAC_NAV} activeTab={activeTab} onTabChange={setActiveTab}>
-      <div className="space-y-6">
+      <div className="space-y-6 animate-fade-up">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-slate-200">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              IQAC & OBE Accreditation Analytics
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+              IQAC &amp; OBE Accreditation Analytics
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               {activeTenant.name} ·{" "}
@@ -124,9 +135,10 @@ const IQACDashboard = () => {
 
           <div className="flex flex-wrap items-center gap-2.5 no-print">
             <select
+              aria-label="Filter by department"
               value={departmentFilter}
               onChange={(e) => setDepartmentFilter(e.target.value)}
-              className="px-3 py-1.5 text-xs font-medium border border-slate-300 rounded-md bg-white"
+              className="px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg bg-white ring-tenant"
             >
               <option value="ALL">All Departments</option>
               {activeTenant.departments.map((d) => (
@@ -136,7 +148,7 @@ const IQACDashboard = () => {
               ))}
             </select>
 
-            <div className="flex items-center gap-2 px-3 py-1 bg-white border border-slate-300 rounded-md text-xs">
+            <div className="flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs">
               <span className="text-slate-600">CO Threshold:</span>
               <input
                 type="number"
@@ -144,7 +156,7 @@ const IQACDashboard = () => {
                 max="85"
                 value={threshold}
                 onChange={(e) => updateObeThreshold(e.target.value)}
-                className="w-12 font-mono font-semibold text-slate-900 focus:outline-none text-right"
+                className="w-12 font-mono font-semibold text-slate-900 focus:outline-none text-right tabular-nums"
               />
               <span>%</span>
             </div>
@@ -152,7 +164,7 @@ const IQACDashboard = () => {
             <button
               type="button"
               onClick={handleDownloadComplianceReport}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg whitespace-nowrap cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               Download Compliance Summary
@@ -161,7 +173,7 @@ const IQACDashboard = () => {
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               Print
@@ -171,30 +183,30 @@ const IQACDashboard = () => {
 
         {/* Summary KPIs */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <div className="erp-card p-4">
             <p className="text-xs text-slate-500">Mean PO Attainment</p>
-            <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mt-1">
+            <p className="text-2xl font-extrabold font-mono tabular-nums text-tenant mt-1">
               {avgPoAttainment}%
             </p>
           </div>
-          <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <div className="erp-card p-4">
             <p className="text-xs text-slate-500">POs Meeting Benchmark</p>
-            <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+            <p className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 mt-1">
               {attainedPoCount}{" "}
               <span className="text-sm font-normal text-slate-400">
                 / {mappedPoCount} mapped
               </span>
             </p>
           </div>
-          <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <div className="erp-card p-4">
             <p className="text-xs text-slate-500">Courses Audited</p>
-            <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+            <p className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 mt-1">
               {courseBreakdowns.length}
             </p>
           </div>
-          <div className="bg-white border border-slate-200 rounded-lg p-4">
+          <div className="erp-card p-4">
             <p className="text-xs text-slate-500">Accreditation Benchmark</p>
-            <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+            <p className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 mt-1">
               &ge; {threshold}%
             </p>
           </div>
@@ -204,10 +216,10 @@ const IQACDashboard = () => {
         {activeTab === "analytics" && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="bg-white border border-slate-200 rounded-lg p-5">
-                <h3 className="text-sm font-semibold text-slate-900 mb-3">
+              <div className="erp-card p-5">
+                <h2 className="text-sm font-semibold text-slate-900 mb-3">
                   Program Outcome (PO1–PO12) Attainment Radar
-                </h3>
+                </h2>
                 <div className="h-80">
                   <ResponsiveContainer width="100%" height="100%">
                     <RadarChart data={poChartData}>
@@ -217,31 +229,32 @@ const IQACDashboard = () => {
                       <Radar
                         name="Achieved %"
                         dataKey="attainment"
-                        stroke="#0f766e"
-                        fill="#0f766e"
+                        stroke={themeColor}
+                        fill={themeColor}
                         fillOpacity={0.28}
                       />
                       <Radar
-                        name="Benchmark"
+                        name="Target Benchmark"
                         dataKey="target"
                         stroke="#64748b"
                         fill="none"
                         strokeDasharray="4 4"
                       />
+                      <Legend wrapperStyle={{ fontSize: "12px" }} />
                       <Tooltip />
                     </RadarChart>
                   </ResponsiveContainer>
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-lg p-5">
-                <h3 className="text-sm font-semibold text-slate-900 mb-3">
+              <div className="erp-card p-5">
+                <h2 className="text-sm font-semibold text-slate-900 mb-3">
                   PO Attainment vs {threshold}% Accreditation Benchmark
-                </h3>
+                </h2>
                 <div className="h-80">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={poChartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                       <XAxis dataKey="code" tick={{ fontSize: 11 }} />
                       <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
                       <Tooltip />
@@ -253,8 +266,8 @@ const IQACDashboard = () => {
                       <Bar
                         dataKey="attainment"
                         name="Attainment %"
-                        fill="#0f766e"
-                        radius={[4, 4, 0, 0]}
+                        fill={themeColor}
+                        radius={[6, 6, 0, 0]}
                       />
                     </BarChart>
                   </ResponsiveContainer>
@@ -263,7 +276,7 @@ const IQACDashboard = () => {
             </div>
 
             {/* PO Detail Table */}
-            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="erp-card overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
                   <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
@@ -280,7 +293,7 @@ const IQACDashboard = () => {
                   <tbody className="divide-y divide-slate-200">
                     {poChartData.map((po) => (
                       <tr key={po.code} className="hover:bg-slate-50">
-                        <td className="px-4 py-2.5 font-mono font-semibold text-slate-900">
+                        <td className="px-4 py-2.5 font-mono font-semibold text-tenant">
                           {po.code}
                         </td>
                         <td className="px-4 py-2.5 text-slate-700">{po.title}</td>
@@ -304,7 +317,7 @@ const IQACDashboard = () => {
 
         {/* CO1-CO4 Benchmark Analysis */}
         {activeTab === "co-benchmark" && (
-          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="erp-card overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50">
               <h2 className="text-sm font-semibold text-slate-900">
                 Course Outcome (CO1–CO4) Benchmark Analysis
@@ -336,7 +349,7 @@ const IQACDashboard = () => {
                     return (
                       <tr key={course.id} className="hover:bg-slate-50">
                         <td className="px-4 py-3">
-                          <span className="font-mono text-xs font-semibold text-slate-800 mr-2">
+                          <span className="font-mono text-xs font-semibold text-tenant mr-2">
                             {course.courseCode}
                           </span>
                           <span className="text-slate-900 font-medium">
@@ -373,27 +386,29 @@ const IQACDashboard = () => {
           </div>
         )}
 
-        {/* CO-PO Matrix Overview */}
+        {/* Interactive CO-PO Matrix Heatmap */}
         {activeTab === "matrix" && (
           <div className="space-y-4">
             {courseBreakdowns.map(({ course, config }) => (
-              <div
-                key={course.id}
-                className="bg-white border border-slate-200 rounded-lg p-5 space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-slate-900">
-                    <span className="font-mono text-emerald-800 mr-2">
-                      {course.courseCode}
-                    </span>
-                    {course.courseName}
-                  </h3>
+              <div key={course.id} className="erp-card p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      <span className="font-mono text-tenant mr-2">
+                        {course.courseCode}
+                      </span>
+                      {course.courseName}
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Click any cell to adjust correlation weight (0 → 1 → 2 → 3)
+                    </p>
+                  </div>
                   <span className="text-xs text-slate-500">
                     {course.department} · {course.credits} Credits
                   </span>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-xs border border-slate-200">
+                  <table className="w-full text-xs border border-slate-200 rounded-lg overflow-hidden">
                     <thead className="bg-slate-50 border-b border-slate-200">
                       <tr>
                         <th className="px-2.5 py-1.5 text-left">CO</th>
@@ -401,6 +416,7 @@ const IQACDashboard = () => {
                           <th
                             key={po.code}
                             className="px-2 py-1.5 text-center font-mono"
+                            title={po.title}
                           >
                             {po.code}
                           </th>
@@ -418,17 +434,30 @@ const IQACDashboard = () => {
                             return (
                               <td
                                 key={po.code}
-                                className={`px-2 py-1.5 text-center font-mono ${
-                                  w === 3
-                                    ? "bg-emerald-50 text-emerald-900 font-bold"
-                                    : w === 2
-                                    ? "bg-teal-50 text-teal-800"
-                                    : w === 1
-                                    ? "text-slate-700"
-                                    : "text-slate-300"
-                                }`}
+                                className="px-1 py-1 text-center"
                               >
-                                {w || "·"}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateCoPoMatrix(
+                                      course.id,
+                                      co,
+                                      po.code,
+                                      (w + 1) % 4
+                                    )
+                                  }
+                                  className={`w-9 h-7 rounded font-mono tabular-nums cursor-pointer transition-colors ${
+                                    w === 3
+                                      ? "bg-tenant text-white font-bold"
+                                      : w === 2
+                                      ? "bg-tenant-tint-strong text-tenant-strong font-semibold"
+                                      : w === 1
+                                      ? "bg-sky-50 text-sky-800"
+                                      : "text-slate-300 hover:bg-slate-100"
+                                  }`}
+                                >
+                                  {w || "·"}
+                                </button>
                               </td>
                             );
                           })}

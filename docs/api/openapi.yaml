@@ -1,189 +1,1492 @@
 openapi: 3.1.0
 info:
-  title: PINCODE Education ERP API
-  version: 0.1.0-draft
-  description: Planning contract. Production endpoints require implementation approval.
+  title: PINCODE Bangladesh Academic ERP API
+  version: 1.0.0
+  description: >
+    Multi-tenant Bangladesh Academic ERP OpenAPI 3.1 contract covering Admissions Pipeline,
+    75% Attendance & Admit Card Gatekeeper, UGC (4.00) / NCTB (5.00) Grading & CGPA Transcripts,
+    OBE CO1-CO4 / PO1-PO12 Attainment Analytics, Double-Entry Student Financial Ledger,
+    and bKash / Nagad / SSLCommerz payment webhooks.
 servers:
-  - url: https://api.example.invalid/v1
+  - url: https://api.pincode-erp.edu.bd/v1
+    description: Production API
+  - url: http://localhost:3000/api/v1
+    description: Local Development Server
 security:
   - bearerAuth: []
 tags:
-  - name: Institutions
-  - name: Students
+  - name: Admissions
+    description: 4-stage applicant intake, document verification, test scoring, and atomic enrollment
   - name: Attendance
-  - name: Examinations
+    description: Course attendance sessions, medical/official waivers, and Exam Admit Card gatekeeper
+  - name: Grading
+    description: Assessment component marks (Quiz/Assignment/Midterm/Final), UGC/NCTB grading, and CGPA transcripts
+  - name: OBE
+    description: IQAC Outcomes-Based Education CO1-CO4 to PO1-PO12 mapping and attainment analytics
   - name: Finance
+    description: Double-entry student ledger (DEBIT invoices, CREDIT payments/waivers) and challan reconciliation
+  - name: PaymentWebhooks
+    description: Signed, idempotent inbound callbacks from bKash, Nagad, and SSLCommerz
+
 paths:
-  /institutions:
-    post:
-      tags: [Institutions]
-      summary: Create institution tenant
-      operationId: createInstitution
-      security:
-        - bearerAuth: [tenant.manage]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateInstitutionRequest'
-      responses:
-        '201':
-          description: Institution created
-        '403':
-          description: Permission denied
-  /students:
+  # ===========================================================================
+  # 1. ADMISSIONS PIPELINE
+  # ===========================================================================
+  /tenants/{tenantId}/admissions:
     get:
-      tags: [Students]
-      summary: List tenant-scoped students
-      operationId: listStudents
+      tags: [Admissions]
+      summary: List tenant-scoped admission applicants
+      description: Requires `admin` role (`admissions.read`).
+      operationId: listAdmissions
       security:
-        - bearerAuth: [students.read]
+        - bearerAuth: [admissions.read]
       parameters:
-        - $ref: '#/components/parameters/TenantId'
-        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/TenantIdPath'
+        - name: stage
+          in: query
+          schema:
+            $ref: '#/components/schemas/AdmissionStage'
+        - name: department
+          in: query
+          schema:
+            type: string
       responses:
         '200':
-          description: Student page
-  /attendance-sessions:
+          description: List of tenant applicants
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdmissionRecord'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
     post:
-      tags: [Attendance]
-      summary: Submit attendance records
-      operationId: submitAttendance
+      tags: [Admissions]
+      summary: Submit a new admission application
+      description: Creates an applicant in `Applicant Submitted` stage with `documentsVerified=false`. Requires `admin` role (`admissions.write`).
+      operationId: submitAdmission
       security:
-        - bearerAuth: [attendance.enter]
+        - bearerAuth: [admissions.write]
       parameters:
-        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/TenantIdPath'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/AttendanceSubmission'
+              $ref: '#/components/schemas/CreateAdmissionRequest'
       responses:
         '201':
-          description: Attendance submitted
-  /results/{resultId}/publish:
-    post:
-      tags: [Examinations]
-      summary: Publish an approved official result
-      operationId: publishResult
+          description: Application submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdmissionRecord'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /tenants/{tenantId}/admissions/{applicantId}/stage:
+    patch:
+      tags: [Admissions]
+      summary: Advance applicant to Document Verified or Admission Test Scored
+      description: >
+        Transitions stage prior to terminal `Approved & Enrolled`. Records optional `testScore` (0-100).
+        Locked once `stage == Approved & Enrolled`. Requires `admin` role (`admissions.write`).
+      operationId: advanceAdmissionStage
       security:
-        - bearerAuth: [results.publish]
+        - bearerAuth: [admissions.write]
       parameters:
-        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/TenantIdPath'
+        - $ref: '#/components/parameters/ApplicantIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdvanceAdmissionStageRequest'
+      responses:
+        '200':
+          description: Applicant stage updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdmissionRecord'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          description: Terminal state locked or invalid stage transition
+
+  /tenants/{tenantId}/admissions/{applicantId}/approve-enroll:
+    post:
+      tags: [Admissions]
+      summary: Atomically approve applicant, create student account, enroll core courses, and post initial DEBIT invoice
+      description: >
+        Executes in a single database transaction: generates formatted institutional ID (`DMU-261-XXXX` or `UMSC-26-XXXX`),
+        creates active student profile + private PII contact, enrolls up to 2 core department courses with zeroed marks,
+        posts `Admission & Tuition Fee` DEBIT invoice (`admissionFee + credits * perCreditTuition + libraryFee`),
+        locks applicant in `Approved & Enrolled`, and appends `APPLICANT_ENROLLED` audit log.
+        Requires `admin` role (`admissions.approve_enroll`).
+      operationId: approveAndEnrollApplicant
+      security:
+        - bearerAuth: [admissions.approve_enroll]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+        - $ref: '#/components/parameters/ApplicantIdPath'
         - $ref: '#/components/parameters/IdempotencyKey'
-        - name: resultId
+      responses:
+        '200':
+          description: Applicant enrolled atomically
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [admission, student, enrollmentsCreated, invoice]
+                properties:
+                  admission:
+                    $ref: '#/components/schemas/AdmissionRecord'
+                  student:
+                    $ref: '#/components/schemas/UserProfile'
+                  enrollmentsCreated:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Enrollment'
+                  invoice:
+                    $ref: '#/components/schemas/LedgerEntry'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          description: Applicant already enrolled or not in scorable/verified stage
+
+  # ===========================================================================
+  # 2. ATTENDANCE & EXAM ADMIT CARD GATEKEEPER
+  # ===========================================================================
+  /tenants/{tenantId}/attendance:
+    get:
+      tags: [Attendance]
+      summary: List attendance sessions scoped to tenant
+      description: >
+        `admin` and `teacher` view course sessions; `student` only sees sessions containing their UID.
+      operationId: listAttendanceSessions
+      security:
+        - bearerAuth: [attendance.read]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+        - name: courseId
+          in: query
+          schema:
+            type: string
+        - name: date
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Attendance sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AttendanceSession'
+
+  /tenants/{tenantId}/attendance/{courseId}/{sessionDate}:
+    put:
+      tags: [Attendance]
+      summary: Submit or update class attendance sheet for a course session date
+      description: >
+        Records `Present` (weight 1.0), `Late` (weight 0.5), or `Absent` (weight 0.0) per enrolled student.
+        Requires `teacher` or `admin` (`attendance.write`).
+      operationId: upsertAttendanceSession
+      security:
+        - bearerAuth: [attendance.write]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+        - name: courseId
           in: path
           required: true
           schema:
             type: string
-            format: uuid
+        - name: sessionDate
+          in: path
+          required: true
+          schema:
+            type: string
+            format: date
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendanceUpsertRequest'
       responses:
         '200':
-          description: Result published as immutable snapshot
-        '409':
-          description: Approval or version conflict
-  /receipts:
-    post:
-      tags: [Finance]
-      summary: Post a fee receipt and balanced ledger entries
-      operationId: postReceipt
+          description: Attendance session saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceSession'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /tenants/{tenantId}/attendance-waivers:
+    get:
+      tags: [Attendance]
+      summary: List approved medical or official attendance waivers
+      operationId: listAttendanceWaivers
       security:
-        - bearerAuth: [fees.receipt.post]
+        - bearerAuth: [attendance.read]
       parameters:
-        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/TenantIdPath'
+        - name: studentId
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of attendance waivers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AttendanceWaiver'
+
+    post:
+      tags: [Attendance]
+      summary: Grant medical or institutional attendance waiver (bypasses <75% block)
+      description: Immutable once issued. Requires `admin` role (`attendance_waivers.grant`).
+      operationId: grantAttendanceWaiver
+      security:
+        - bearerAuth: [attendance_waivers.grant]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ReceiptRequest'
+              $ref: '#/components/schemas/CreateAttendanceWaiverRequest'
       responses:
         '201':
-          description: Receipt and ledger posting committed
+          description: Waiver granted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceWaiver'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
         '409':
-          description: Idempotency or posting conflict
+          description: Waiver already exists for this student and course
+
+  /tenants/{tenantId}/students/{studentId}/admit-card-eligibility:
+    get:
+      tags: [Attendance]
+      summary: Evaluate real-time Exam Admit Card Gatekeeper clearance
+      description: >
+        Checks all three gatekeeper conditions: (1) >=1 active enrollment,
+        (2) >=75% attendance in every enrolled course (or Admin waiver),
+        and (3) zero outstanding ledger balance (`SUM(DEBIT) - SUM(CREDIT) <= 0`).
+      operationId: getAdmitCardEligibility
+      security:
+        - bearerAuth: [attendance.read]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+        - $ref: '#/components/parameters/StudentIdPath'
+      responses:
+        '200':
+          description: Gatekeeper diagnostic evaluation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdmitCardEligibility'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  # ===========================================================================
+  # 3. GRADING, TRANSCRIPTS & CGPA ENGINE
+  # ===========================================================================
+  /tenants/{tenantId}/enrollments/{enrollmentId}/marks:
+    patch:
+      tags: [Grading]
+      summary: Update continuous & final assessment marks for an enrollment
+      description: >
+        Enforces component bounds: `quiz` (0-10), `assignment` (0-10), `midterm` (0-30), `final` (0-50).
+        Requires `teacher` or `admin` (`marks.write`).
+      operationId: updateEnrollmentMarks
+      security:
+        - bearerAuth: [marks.write]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+        - name: enrollmentId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssessmentMarks'
+      responses:
+        '200':
+          description: Marks updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Enrollment'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /tenants/{tenantId}/grades:
+    post:
+      tags: [Grading]
+      summary: Publish an official term grade record
+      description: >
+        Creates an immutable official grade record using the tenant's grading scale (`UGC_4_0` or `NCTB_5_0`).
+        Requires `admin` or `teacher` (`grades.write`).
+      operationId: createOfficialGradeRecord
+      security:
+        - bearerAuth: [grades.write]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateGradeRecordRequest'
+      responses:
+        '201':
+          description: Grade record persisted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GradeRecord'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /tenants/{tenantId}/students/{studentId}/transcript:
+    get:
+      tags: [Grading]
+      summary: Compute live academic transcript, term SGPA, and cumulative CGPA
+      description: >
+        Applies UGC 4.00 or NCTB 5.00 scale based on tenant configuration.
+        Resolves retaken courses by replacing prior `F` grades in cumulative CGPA and earned credit calculations.
+        Optionally projects active term in-progress marks when `includeInProgress=true`.
+      operationId: getStudentTranscript
+      security:
+        - bearerAuth: [grades.read]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+        - $ref: '#/components/parameters/StudentIdPath'
+        - name: includeInProgress
+          in: query
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: Computed student transcript
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TranscriptResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  # ===========================================================================
+  # 4. OBE / IQAC CO-PO ATTAINMENT
+  # ===========================================================================
+  /tenants/{tenantId}/obe/mappings/{courseId}:
+    get:
+      tags: [OBE]
+      summary: Get assessment-to-CO and CO-to-PO correlation matrix for a course
+      operationId: getCourseObeMapping
+      security:
+        - bearerAuth: [obe.read]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+        - name: courseId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Course OBE mapping
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObeMapping'
+
+    put:
+      tags: [OBE]
+      summary: Update assessment-to-CO mapping and CO1-CO4 x PO1-PO12 weights (0-3)
+      description: Requires `iqac`, `teacher`, or `admin` (`obe.write`).
+      operationId: upsertCourseObeMapping
+      security:
+        - bearerAuth: [obe.write]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+        - name: courseId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateObeMappingRequest'
+      responses:
+        '200':
+          description: OBE mapping saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObeMapping'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /tenants/{tenantId}/obe/threshold:
+    patch:
+      tags: [OBE]
+      summary: Update institutional OBE attainment benchmark threshold (40-90%)
+      description: Requires `iqac` or `admin` (`obe.threshold.write`).
+      operationId: updateObeThreshold
+      security:
+        - bearerAuth: [obe.threshold.write]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [obeThreshold]
+              properties:
+                obeThreshold:
+                  type: number
+                  minimum: 40
+                  maximum: 90
+      responses:
+        '200':
+          description: Institutional OBE threshold updated
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /tenants/{tenantId}/obe/attainment:
+    get:
+      tags: [OBE]
+      summary: Compute course CO1-CO4 attainment and program PO1-PO12 rollups
+      description: >
+        Computes per-course CO attainment % (proportion of students scoring >= `obeThreshold` on mapped components)
+        and weighted averages across PO1-PO12 (`Attained`, `Below Benchmark`, or `Unmapped`).
+        Requires `iqac`, `teacher`, or `admin` (`obe.read`).
+      operationId: getProgramObeAttainment
+      security:
+        - bearerAuth: [obe.read]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+        - name: department
+          in: query
+          schema:
+            type: string
+            default: ALL
+      responses:
+        '200':
+          description: OBE attainment report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObeAttainmentReport'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  # ===========================================================================
+  # 5. DOUBLE-ENTRY STUDENT FINANCIAL LEDGER
+  # ===========================================================================
+  /tenants/{tenantId}/students/{studentId}/ledger:
+    get:
+      tags: [Finance]
+      summary: Retrieve double-entry student financial ledger and running balance
+      description: >
+        Returns chronologically sorted DEBIT (invoices) and CREDIT (payments, scholarships, waivers) entries
+        with `runningBalance = Sum(DEBIT) - Sum(CREDIT)` and status (`Cleared`, `Paid`, `Partial`, `Overdue`).
+      operationId: getStudentLedger
+      security:
+        - bearerAuth: [invoices.read]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+        - $ref: '#/components/parameters/StudentIdPath'
+      responses:
+        '200':
+          description: Student financial ledger summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentLedgerSummary'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /tenants/{tenantId}/invoices:
+    post:
+      tags: [Finance]
+      summary: Post an immutable DEBIT fee invoice or CREDIT scholarship/waiver
+      description: Requires `accounts` or `admin` (`invoices.write`).
+      operationId: createInvoiceOrWaiver
+      security:
+        - bearerAuth: [invoices.write]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInvoiceRequest'
+      responses:
+        '201':
+          description: Immutable invoice/waiver posted to ledger
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerEntry'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /tenants/{tenantId}/transactions:
+    post:
+      tags: [Finance]
+      summary: Record a student tuition payment transaction
+      description: >
+        Supports `bKash`, `Nagad`, `Rocket`, `SSLCommerz`, and `Bank Challan`.
+        Mobile channels require an 11-digit Bangladeshi MSISDN (`^01[3-9]\d{8}$`).
+        `Bank Challan` deposits default to `reconciled=false` until verified by Accounts/Admin.
+      operationId: createPaymentTransaction
+      security:
+        - bearerAuth: [transactions.create]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentRequest'
+      responses:
+        '201':
+          description: Payment CREDIT entry created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerEntry'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+
+  /tenants/{tenantId}/transactions/{transactionId}/reconcile:
+    post:
+      tags: [Finance]
+      summary: Reconcile a pending Bank Challan or unverified payment transaction
+      description: >
+        Transitions `reconciled: false -> true`. Requires `accounts` or `admin` (`transactions.reconcile`).
+      operationId: reconcilePaymentTransaction
+      security:
+        - bearerAuth: [transactions.reconcile]
+      parameters:
+        - $ref: '#/components/parameters/TenantIdPath'
+        - name: transactionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Transaction reconciled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerEntry'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          description: Transaction already reconciled
+
+  # ===========================================================================
+  # 6. BANGLADESH PAYMENT GATEWAY WEBHOOKS (bKash, Nagad, SSLCommerz)
+  # ===========================================================================
+  /webhooks/payments/bkash:
+    post:
+      tags: [PaymentWebhooks]
+      summary: Receive bKash tokenized checkout / IPN webhook callback
+      description: >
+        Verifies HMAC-SHA256 `X-Signature` header and bKash SNS/webhook authenticity, enforces idempotency on `trxID`,
+        credits the tenant-scoped student ledger via `payment_transactions`, and appends `PAYMENT_RECORDED` audit log.
+      operationId: handleBkashWebhook
+      security:
+        - bkashWebhookSignature: []
+      parameters:
+        - name: X-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BkashWebhookPayload'
+      responses:
+        '200':
+          description: Webhook acknowledged and processed idempotently
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookAckResponse'
+        '401':
+          description: Invalid webhook signature
+
+  /webhooks/payments/nagad:
+    post:
+      tags: [PaymentWebhooks]
+      summary: Receive Nagad PGW asynchronous settlement webhook
+      description: >
+        Verifies Nagad RSA/SHA256 `X-Nagad-Signature`, checks `paymentRefId` idempotency,
+        records CREDIT transaction in BDT, and updates student balance.
+      operationId: handleNagadWebhook
+      security:
+        - nagadWebhookSignature: []
+      parameters:
+        - name: X-Nagad-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NagadWebhookPayload'
+      responses:
+        '200':
+          description: Nagad webhook processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookAckResponse'
+        '401':
+          description: Invalid Nagad signature
+
+  /webhooks/payments/sslcommerz:
+    post:
+      tags: [PaymentWebhooks]
+      summary: Receive SSLCommerz Instant Payment Notification (IPN) webhook
+      description: >
+        Validates `verify_sign` / `verify_key` and performs server-to-server `val_id` order validation
+        before crediting the student's ledger in BDT.
+      operationId: handleSslcommerzIpn
+      security:
+        - sslcommerzIpnValidation: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SslcommerzIpnPayload'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SslcommerzIpnPayload'
+      responses:
+        '200':
+          description: SSLCommerz IPN processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookAckResponse'
+        '401':
+          description: IPN signature or val_id validation failed
+
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
-  parameters:
-    TenantId:
-      name: X-Tenant-ID
+      description: OIDC / Firebase ID token verified server-side against tenant membership role.
+    bkashWebhookSignature:
+      type: apiKey
       in: header
-      required: false
-      description: Context header only; server derives and verifies tenant scope.
+      name: X-Signature
+    nagadWebhookSignature:
+      type: apiKey
+      in: header
+      name: X-Nagad-Signature
+    sslcommerzIpnValidation:
+      type: apiKey
+      in: header
+      name: X-SSLCommerz-Store-Id
+
+  parameters:
+    TenantIdPath:
+      name: tenantId
+      in: path
+      required: true
+      description: Tenant identifier slug (e.g., `dmu`, `umsc`)
       schema:
         type: string
-        format: uuid
-    Cursor:
-      name: cursor
-      in: query
+        pattern: '^[a-zA-Z0-9_-]{2,64}$'
+    StudentIdPath:
+      name: studentId
+      in: path
+      required: true
       schema:
         type: string
+        pattern: '^[a-zA-Z0-9_-]{1,128}$'
+    ApplicantIdPath:
+      name: applicantId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[a-zA-Z0-9_-]{1,128}$'
     IdempotencyKey:
       name: Idempotency-Key
       in: header
       required: true
       schema:
         type: string
+        minLength: 8
         maxLength: 128
+
+  responses:
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ForbiddenError:
+      description: Insufficient RBAC role or cross-tenant access denied
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
   schemas:
-    CreateInstitutionRequest:
+    ErrorResponse:
       type: object
-      additionalProperties: false
-      required: [name, timezone, currency]
+      required: [code, message]
       properties:
+        code:
+          type: string
+        message:
+          type: string
+
+    Role:
+      type: string
+      enum: [admin, teacher, student, accounts, iqac]
+
+    UserProfile:
+      type: object
+      required: [id, tenantId, role, name, idNumber, department, status]
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
         name:
           type: string
-          minLength: 2
-          maxLength: 200
-        timezone:
+        idNumber:
           type: string
-          const: Asia/Dhaka
-        currency:
+        department:
           type: string
-          const: BDT
-    AttendanceSubmission:
+        batch:
+          type: string
+        semesterLevel:
+          type: string
+        status:
+          type: string
+          enum: [Active, Probation, Suspended]
+        scholarshipPercent:
+          type: number
+          minimum: 0
+          maximum: 100
+
+    AdmissionStage:
+      type: string
+      enum:
+        - Applicant Submitted
+        - Document Verified
+        - Admission Test Scored
+        - Approved & Enrolled
+
+    AdmissionRecord:
+      type: object
+      required: [id, tenantId, applicantName, email, phone, department, sscGpa, stage, appliedAt, documentsVerified]
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        applicantName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        department:
+          type: string
+        sscGpa:
+          type: number
+          minimum: 0
+          maximum: 5
+        hscGpa:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 5
+        testScore:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 100
+        stage:
+          $ref: '#/components/schemas/AdmissionStage'
+        appliedAt:
+          type: string
+          format: date
+        documentsVerified:
+          type: boolean
+        enrolledStudentId:
+          type: [string, 'null']
+
+    CreateAdmissionRequest:
       type: object
       additionalProperties: false
-      required: [sessionId, records]
+      required: [applicantName, email, phone, department, sscGpa]
       properties:
-        sessionId:
+        applicantName:
           type: string
-          format: uuid
+          minLength: 2
+          maxLength: 120
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+          pattern: '^01[3-9]\d{8}$'
+        department:
+          type: string
+          maxLength: 80
+        sscGpa:
+          type: number
+          minimum: 0
+          maximum: 5
+        hscGpa:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 5
+
+    AdvanceAdmissionStageRequest:
+      type: object
+      additionalProperties: false
+      required: [stage]
+      properties:
+        stage:
+          type: string
+          enum: [Document Verified, Admission Test Scored]
+        testScore:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 100
+
+    AttendanceStatus:
+      type: string
+      enum: [Present, Absent, Late]
+
+    AttendanceSession:
+      type: object
+      required: [id, tenantId, courseId, date, records]
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        courseId:
+          type: string
+        date:
+          type: string
+          format: date
         records:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/AttendanceStatus'
+
+    AttendanceUpsertRequest:
+      type: object
+      additionalProperties: false
+      required: [records]
+      properties:
+        records:
+          type: object
+          minProperties: 1
+          additionalProperties:
+            $ref: '#/components/schemas/AttendanceStatus'
+
+    AttendanceWaiver:
+      type: object
+      required: [id, tenantId, studentId, courseId, reason, grantedAt]
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        studentId:
+          type: string
+        courseId:
+          type: string
+        reason:
+          type: string
+          maxLength: 240
+        grantedAt:
+          type: string
+          format: date
+
+    CreateAttendanceWaiverRequest:
+      type: object
+      additionalProperties: false
+      required: [studentId, courseId, reason]
+      properties:
+        studentId:
+          type: string
+        courseId:
+          type: string
+        reason:
+          type: string
+          minLength: 2
+          maxLength: 240
+
+    AdmitCardEligibility:
+      type: object
+      required: [eligible, attendancePassed, financePassed, currentBalance, courseChecks, diagnosticChecklist]
+      properties:
+        eligible:
+          type: boolean
+        attendancePassed:
+          type: boolean
+        financePassed:
+          type: boolean
+        currentBalance:
+          type: number
+          minimum: 0
+        courseChecks:
           type: array
           items:
             type: object
-            additionalProperties: false
-            required: [studentId, status]
+            required: [courseId, courseCode, courseName, credits, attendancePercent, attendedSessions, totalSessions, passed]
             properties:
-              studentId:
+              courseId:
                 type: string
-                format: uuid
-              status:
+              courseCode:
                 type: string
-                enum: [present, absent, late, excused]
-    ReceiptRequest:
+              courseName:
+                type: string
+              credits:
+                type: number
+              attendancePercent:
+                type: number
+              attendedSessions:
+                type: number
+              totalSessions:
+                type: integer
+              waiver:
+                oneOf:
+                  - $ref: '#/components/schemas/AttendanceWaiver'
+                  - type: 'null'
+              passed:
+                type: boolean
+        diagnosticChecklist:
+          type: array
+          items:
+            type: object
+            required: [id, label, passed, detail]
+            properties:
+              id:
+                type: string
+                enum: [enrollment, attendance, finance]
+              label:
+                type: string
+              passed:
+                type: boolean
+              detail:
+                type: string
+
+    AssessmentMarks:
       type: object
       additionalProperties: false
-      required: [invoiceId, amountMinor, currency, provider]
+      required: [quiz, assignment, midterm, final]
       properties:
-        invoiceId:
+        quiz:
+          type: number
+          minimum: 0
+          maximum: 10
+        assignment:
+          type: number
+          minimum: 0
+          maximum: 10
+        midterm:
+          type: number
+          minimum: 0
+          maximum: 30
+        final:
+          type: number
+          minimum: 0
+          maximum: 50
+
+    Enrollment:
+      type: object
+      required: [id, tenantId, studentId, courseId, semester, marks]
+      properties:
+        id:
           type: string
-          format: uuid
-        amountMinor:
+        tenantId:
+          type: string
+        studentId:
+          type: string
+        courseId:
+          type: string
+        semester:
+          type: string
+        marks:
+          $ref: '#/components/schemas/AssessmentMarks'
+
+    CreateGradeRecordRequest:
+      type: object
+      additionalProperties: false
+      required: [studentId, semester, semesterOrder, courseCode, courseName, credits, totalMarks]
+      properties:
+        studentId:
+          type: string
+        semester:
+          type: string
+        semesterOrder:
           type: integer
           minimum: 1
+          maximum: 50
+        courseCode:
+          type: string
+        courseName:
+          type: string
+        credits:
+          type: number
+          minimum: 0.5
+          maximum: 12
+        totalMarks:
+          type: integer
+          minimum: 0
+          maximum: 100
+
+    GradeRecord:
+      type: object
+      required: [id, tenantId, studentId, semester, semesterOrder, courseCode, courseName, credits, totalMarks, letterGrade, gradePoint]
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        studentId:
+          type: string
+        semester:
+          type: string
+        semesterOrder:
+          type: integer
+        courseCode:
+          type: string
+        courseName:
+          type: string
+        credits:
+          type: number
+        totalMarks:
+          type: integer
+        letterGrade:
+          type: string
+          enum: [A+, A, A-, B+, B, B-, C+, C, D, F]
+        gradePoint:
+          type: number
+        isFailed:
+          type: boolean
+
+    TranscriptResponse:
+      type: object
+      required: [gradingScale, maxGpa, cgpa, earnedCredits, attemptedCredits, totalQualityPoints, hasUnresolvedFailure, semesters]
+      properties:
+        gradingScale:
+          type: string
+          enum: [UGC_4_0, NCTB_5_0]
+        maxGpa:
+          type: number
+          enum: [4.0, 5.0]
+        cgpa:
+          type: number
+        earnedCredits:
+          type: number
+        attemptedCredits:
+          type: number
+        totalQualityPoints:
+          type: number
+        hasUnresolvedFailure:
+          type: boolean
+        semesters:
+          type: array
+          items:
+            type: object
+            required: [semester, semesterOrder, sgpa, attemptedCredits, earnedCredits, qualityPoints, courses]
+            properties:
+              semester:
+                type: string
+              semesterOrder:
+                type: integer
+              sgpa:
+                type: number
+              attemptedCredits:
+                type: number
+              earnedCredits:
+                type: number
+              qualityPoints:
+                type: number
+              courses:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GradeRecord'
+
+    CourseOutcomeCode:
+      type: string
+      enum: [CO1, CO2, CO3, CO4]
+
+    ObeMapping:
+      type: object
+      required: [courseId, tenantId, assessmentCoMap, coPoMatrix]
+      properties:
+        courseId:
+          type: string
+        tenantId:
+          type: string
+        assessmentCoMap:
+          type: object
+          additionalProperties: false
+          required: [quiz, assignment, midterm, final]
+          properties:
+            quiz:
+              $ref: '#/components/schemas/CourseOutcomeCode'
+            assignment:
+              $ref: '#/components/schemas/CourseOutcomeCode'
+            midterm:
+              $ref: '#/components/schemas/CourseOutcomeCode'
+            final:
+              $ref: '#/components/schemas/CourseOutcomeCode'
+        coPoMatrix:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: integer
+              minimum: 0
+              maximum: 3
+
+    UpdateObeMappingRequest:
+      type: object
+      additionalProperties: false
+      required: [assessmentCoMap, coPoMatrix]
+      properties:
+        assessmentCoMap:
+          $ref: '#/components/schemas/ObeMapping/properties/assessmentCoMap'
+        coPoMatrix:
+          $ref: '#/components/schemas/ObeMapping/properties/coPoMatrix'
+
+    ObeAttainmentReport:
+      type: object
+      required: [thresholdPercent, poChartData, courseBreakdowns]
+      properties:
+        thresholdPercent:
+          type: number
+        poChartData:
+          type: array
+          items:
+            type: object
+            required: [code, title, short, attainment, target, status, contributingCourses]
+            properties:
+              code:
+                type: string
+              title:
+                type: string
+              short:
+                type: string
+              attainment:
+                type: number
+              target:
+                type: number
+              status:
+                type: string
+                enum: [Attained, Below Benchmark, Unmapped]
+              contributingCourses:
+                type: integer
+        courseBreakdowns:
+          type: array
+          items:
+            type: object
+            required: [courseId, courseCode, coAttainment]
+            properties:
+              courseId:
+                type: string
+              courseCode:
+                type: string
+              coAttainment:
+                type: object
+                additionalProperties:
+                  type: object
+                  required: [co, attainmentPercent, attainedCount, totalStudents, avgScorePercent]
+                  properties:
+                    co:
+                      $ref: '#/components/schemas/CourseOutcomeCode'
+                    attainmentPercent:
+                      type: number
+                    attainedCount:
+                      type: integer
+                    totalStudents:
+                      type: integer
+                    avgScorePercent:
+                      type: number
+
+    PaymentChannel:
+      type: string
+      enum: [bKash, Nagad, Rocket, SSLCommerz, Bank Challan]
+
+    LedgerEntry:
+      type: object
+      required: [id, tenantId, studentId, date, type, category, description, amount, channel, referenceId, reconciled]
+      properties:
+        id:
+          type: string
+        tenantId:
+          type: string
+        studentId:
+          type: string
+        date:
+          type: string
+          format: date
+        type:
+          type: string
+          enum: [DEBIT, CREDIT]
+        category:
+          type: string
+        description:
+          type: string
+        amount:
+          type: number
+          exclusiveMinimum: 0
+        channel:
+          type: string
+        walletNumber:
+          type: string
+        referenceId:
+          type: string
+        reconciled:
+          type: boolean
+        runningBalance:
+          type: number
+
+    StudentLedgerSummary:
+      type: object
+      required: [entries, totalDebits, totalCredits, totalPayments, totalWaivers, currentBalance, rawBalance, status]
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/LedgerEntry'
+        totalDebits:
+          type: number
+        totalCredits:
+          type: number
+        totalPayments:
+          type: number
+        totalWaivers:
+          type: number
+        currentBalance:
+          type: number
+        rawBalance:
+          type: number
+        status:
+          type: string
+          enum: [Cleared, Paid, Partial, Overdue]
+
+    CreateInvoiceRequest:
+      type: object
+      additionalProperties: false
+      required: [studentId, type, category, description, amount]
+      properties:
+        studentId:
+          type: string
+        type:
+          type: string
+          enum: [DEBIT, CREDIT]
+        category:
+          type: string
+          enum:
+            - Tuition & Semester Fee
+            - Course Add Tuition
+            - Admission & Tuition Fee
+            - Annual & Tuition Fee
+            - Scholarship
+            - Waiver
+        description:
+          type: string
+          minLength: 2
+          maxLength: 240
+        amount:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 5000000
+
+    CreatePaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [studentId, amount, channel]
+      properties:
+        studentId:
+          type: string
+        amount:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 5000000
+        channel:
+          $ref: '#/components/schemas/PaymentChannel'
+        walletNumber:
+          type: string
+          pattern: '^01[3-9]\d{8}$'
+        description:
+          type: string
+          maxLength: 240
+
+    BkashWebhookPayload:
+      type: object
+      required: [paymentID, trxID, transactionStatus, amount, currency, merchantInvoiceNumber]
+      properties:
+        paymentID:
+          type: string
+        trxID:
+          type: string
+        transactionStatus:
+          type: string
+          enum: [Completed, Cancelled, Failed]
+        amount:
+          type: string
+          pattern: '^\d+(\.\d{1,2})?$'
         currency:
           type: string
           const: BDT
+        merchantInvoiceNumber:
+          type: string
+          description: Encodes tenantId and student/invoice reference
+        customerMsisdn:
+          type: string
+          pattern: '^(88)?01[3-9]\d{8}$'
+        paymentExecuteTime:
+          type: string
+
+    NagadWebhookPayload:
+      type: object
+      required: [paymentRefId, orderId, amount, status]
+      properties:
+        paymentRefId:
+          type: string
+        issuerPaymentRefNo:
+          type: string
+        orderId:
+          type: string
+        amount:
+          type: string
+          pattern: '^\d+(\.\d{1,2})?$'
+        status:
+          type: string
+          enum: [Success, Aborted, Failed]
+        clientMobileNo:
+          type: string
+          pattern: '^(88)?01[3-9]\d{8}$'
+        issuerPaymentDateTime:
+          type: string
+
+    SslcommerzIpnPayload:
+      type: object
+      required: [val_id, tran_id, amount, currency, status, verify_sign, verify_key]
+      properties:
+        val_id:
+          type: string
+        tran_id:
+          type: string
+        amount:
+          type: string
+        store_amount:
+          type: string
+        currency:
+          type: string
+          const: BDT
+        status:
+          type: string
+          enum: [VALID, VALIDATED, FAILED, CANCELLED, UNATTEMPTED, EXPIRED]
+        card_type:
+          type: string
+        bank_tran_id:
+          type: string
+        tran_date:
+          type: string
+        verify_sign:
+          type: string
+        verify_key:
+          type: string
+
+    WebhookAckResponse:
+      type: object
+      required: [accepted, idempotentReplay, provider, referenceId]
+      properties:
+        accepted:
+          type: boolean
+        idempotentReplay:
+          type: boolean
         provider:
           type: string
-          enum: [cash, bank, bkash, nagad, gateway]
+          enum: [bKash, Nagad, SSLCommerz]
+        referenceId:
+          type: string
+        ledgerTransactionId:
+          type: [string, 'null']
