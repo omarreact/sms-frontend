@@ -455,9 +455,10 @@ service cloud.firestore {
           resource.data.uid == request.auth.uid ||
           isTenantStaff(tenantId)
         );
-        allow list: if isVerifiedUser() && isValidId(tenantId) && (isBootstrappedAdmin() || isActiveTenantMember(tenantId)) && (
+        allow list: if isVerifiedUser() && isValidId(tenantId) && (
           isBootstrappedAdmin() ||
-          resource.data.uid == request.auth.uid
+          resource.data.uid == request.auth.uid ||
+          isTenantStaff(tenantId)
         );
 
         // Self-registration strictly locked to student + Pending approval + own UID
