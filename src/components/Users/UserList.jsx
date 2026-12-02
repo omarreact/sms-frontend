@@ -1,14 +1,22 @@
 import React, { useState, useMemo } from "react";
-import { Search, Plus, Edit2, RefreshCw, X, Users } from "lucide-react";
+import { Search, Plus, Edit2, RefreshCw, X, Users, Download, CheckCircle2 } from "lucide-react";
 import { useERPStore } from "../../contexts/ERPStoreContext";
 import { useUI } from "../../contexts/UIContext";
 import { getInitials } from "../../utils/i18n";
 import StatusBadge from "../Common/StatusBadge";
 import { getPortalDomainVocabulary } from "../../utils/portalConfig";
+import { exportRowsToCsv } from "../../utils/institutionOperations";
+import { validateBangladeshiMobile } from "../../utils/accountingEngine";
 
 const UserList = () => {
-  const { activeTenant, tenantUsers, createUser, updateUser, toggleUserStatus } =
-    useERPStore();
+  const {
+    activeTenant,
+    tenantUsers,
+    createUser,
+    updateUser,
+    toggleUserStatus,
+    approvePendingMember,
+  } = useERPStore();
   const { addToast } = useUI();
   const vocab = getPortalDomainVocabulary(activeTenant);
 
@@ -52,7 +60,7 @@ const UserList = () => {
       name: "",
       email: "",
       idNumber: `${activeTenant.shortCode}-261-${String(Math.floor(100 + Math.random() * 899))}`,
-      phone: "017",
+      phone: "",
       role: "student",
       department: activeTenant.departments[0] || "CSE",
       semesterLevel: activeTenant.mode === "University" ? "1st Semester" : "Class XI",
@@ -82,6 +90,14 @@ const UserList = () => {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (formData.phone && !validateBangladeshiMobile(formData.phone)) {
+      addToast({
+        title: "Invalid Phone Format",
+        description: "Enter an 11-digit Bangladeshi mobile number (01XXXXXXXXX).",
+        variant: "warning",
+      });
+      return;
+    }
     if (editingUser) {
       updateUser(editingUser.id, formData);
       addToast({
@@ -100,6 +116,25 @@ const UserList = () => {
     setModalOpen(false);
   };
 
+  const handleExportCsv = () => {
+    const csv = exportRowsToCsv(
+      ["idNumber", "name", "email", "phone", "role", "department", "status"],
+      filteredUsers
+    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${activeTenant.shortCode.toLowerCase()}-directory.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    addToast({
+      title: "Roster Exported",
+      description: `Exported ${filteredUsers.length} account(s) to CSV.`,
+      variant: "success",
+    });
+  };
+
   return (
     <div className="space-y-4 animate-fade-up">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -111,14 +146,24 @@ const UserList = () => {
             {tenantUsers.length} total accounts in {activeTenant.name}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Add User Account
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export CSV
+          </button>
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add User Account
+          </button>
+        </div>
       </div>
 
       {/* Search & Filters */}
@@ -154,6 +199,7 @@ const UserList = () => {
         >
           <option value="all">All Statuses</option>
           <option value="Active">Active</option>
+          <option value="Pending">Pending Approval</option>
           <option value="Probation">Probation</option>
           <option value="Suspended">Suspended</option>
         </select>
@@ -213,6 +259,23 @@ const UserList = () => {
                       <StatusBadge status={user.status} />
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                      {user.status === "Pending" && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await approvePendingMember(user.id);
+                            addToast({
+                              title: "Member Approved",
+                              description: `${user.name} activated.`,
+                              variant: "success",
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-emerald-600 rounded-md hover:bg-emerald-700 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          Approve
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => openEditModal(user)}
@@ -319,8 +382,9 @@ const UserList = () => {
                     onChange={(e) =>
                       setFormData({ ...formData, phone: e.target.value })
                     }
+                    placeholder="017XXXXXXXX"
+                    maxLength={11}
                     className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg ring-tenant"
-                    required
                   />
                 </div>
               </div>

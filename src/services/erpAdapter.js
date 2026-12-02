@@ -22,44 +22,42 @@ export const LocalStorageAdapter = {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seeded));
         return seeded;
       }
-      if (!parsed.tenants.gmhs) {
-        const seeded = fallbackFactory();
-        const mergeById = (existing = [], additions = []) => {
-          const seen = new Set(existing.map((x) => x.id));
-          return [...existing, ...additions.filter((x) => !seen.has(x.id))];
+      const seeded = fallbackFactory();
+      const mergeById = (existing = [], additions = []) => {
+        const seen = new Set(existing.map((x) => x.id));
+        return [...existing, ...additions.filter((x) => !seen.has(x.id))];
+      };
+      const mergedTenants = { ...seeded.tenants };
+      Object.entries(parsed.tenants || {}).forEach(([tid, tVal]) => {
+        mergedTenants[tid] = {
+          ...(seeded.tenants[tid] || {}),
+          ...tVal,
         };
-        const upgraded = {
-          ...parsed,
-          tenants: {
-            ...seeded.tenants,
-            ...parsed.tenants,
-            gmhs: seeded.tenants.gmhs,
-            umsc: {
-              ...parsed.tenants.umsc,
-              name: seeded.tenants.umsc.name,
-              departments: seeded.tenants.umsc.departments,
-            },
-          },
-          activeUserIdByTenantRole: {
-            ...seeded.activeUserIdByTenantRole,
-            ...(parsed.activeUserIdByTenantRole || {}),
-          },
-          users: mergeById(parsed.users, seeded.users),
-          courses: mergeById(parsed.courses, seeded.courses),
-          enrollments: mergeById(parsed.enrollments, seeded.enrollments),
-          pastGrades: mergeById(parsed.pastGrades, seeded.pastGrades),
-          attendanceSessions: mergeById(
-            parsed.attendanceSessions,
-            seeded.attendanceSessions
-          ),
-          ledgerEntries: mergeById(parsed.ledgerEntries, seeded.ledgerEntries),
-          admissions: mergeById(parsed.admissions, seeded.admissions),
-          auditLogs: mergeById(parsed.auditLogs, seeded.auditLogs),
-        };
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(upgraded));
-        return upgraded;
-      }
-      return parsed;
+      });
+      const upgraded = {
+        ...seeded,
+        ...parsed,
+        tenants: mergedTenants,
+        activeUserIdByTenantRole: {
+          ...seeded.activeUserIdByTenantRole,
+          ...(parsed.activeUserIdByTenantRole || {}),
+        },
+        users: mergeById(parsed.users || [], seeded.users),
+        courses: mergeById(parsed.courses || [], seeded.courses),
+        enrollments: mergeById(parsed.enrollments || [], seeded.enrollments),
+        pastGrades: mergeById(parsed.pastGrades || [], seeded.pastGrades),
+        attendanceSessions: mergeById(
+          parsed.attendanceSessions || [],
+          seeded.attendanceSessions
+        ),
+        ledgerEntries: mergeById(parsed.ledgerEntries || [], seeded.ledgerEntries),
+        admissions: mergeById(parsed.admissions || [], seeded.admissions),
+        notices: parsed.notices || seeded.notices || [],
+        leaveRequests: parsed.leaveRequests || seeded.leaveRequests || [],
+        expenses: parsed.expenses || seeded.expenses || [],
+        auditLogs: mergeById(parsed.auditLogs || [], seeded.auditLogs),
+      };
+      return upgraded;
     } catch {
       return fallbackFactory();
     }

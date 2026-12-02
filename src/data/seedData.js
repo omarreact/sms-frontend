@@ -22,17 +22,28 @@ export const createSeedData = () => {
     dmu: {
       id: "dmu",
       name: "Dhaka Metropolitan University",
+      bengaliName: "ঢাকা মেট্রোপলিটন ইউনিভার্সিটি",
       shortCode: "DMU",
+      eiin: "UGC-9042",
       regulatoryBody: "UGC & BAETE Accredited",
+      boardOrAuthority: "University Grants Commission (UGC)",
       mode: "University",
       gradingScale: GRADING_SCALES.UGC_4_0,
       maxGpa: 4.0,
       activeTerm: "Spring 2026",
       academicSystem: "Credit-Hour Semester System",
+      shifts: ["Regular Day", "Evening MBA/EMBA"],
+      attendanceThreshold: 75,
+      retakePolicy: "best_attempt",
+      maxCreditsPerTerm: 18,
       obeEnabled: true,
       obeThreshold: 60,
       departments: ["CSE", "EEE", "BBA"],
       campusAddress: "Plot 14, Bashundhara Academic Zone, Dhaka-1229",
+      accentHex: "#0F766E",
+      accentHoverHex: "#0D9488",
+      tintBg: "#F0FDFA",
+      borderSoft: "#99F6E4",
       feeStructure: {
         admissionFee: 15000,
         perCreditTuition: 3500,
@@ -44,17 +55,28 @@ export const createSeedData = () => {
     gmhs: {
       id: "gmhs",
       name: "Greenfield Model High School",
+      bengaliName: "গ্রিনফিল্ড মডেল হাই স্কুল",
       shortCode: "GMHS",
+      eiin: "108245",
       regulatoryBody: "NCTB & Dhaka Secondary Education Board",
+      boardOrAuthority: "Dhaka Secondary & Higher Secondary Board",
       mode: "School",
       gradingScale: GRADING_SCALES.NCTB_5_0,
       maxGpa: 5.0,
       activeTerm: "Annual Term 2026",
       academicSystem: "Class, Shift (Morning/Day) & Section System",
+      shifts: ["Morning Shift", "Day Shift"],
+      attendanceThreshold: 75,
+      retakePolicy: "latest_attempt",
+      maxCreditsPerTerm: 18,
       obeEnabled: false,
       obeThreshold: 60,
       departments: ["Class 6", "Class 8", "Class 9", "Class 10"],
       campusAddress: "House 22, Road 4, Dhanmondi, Dhaka-1205",
+      accentHex: "#0284C7",
+      accentHoverHex: "#0369A1",
+      tintBg: "#F0F9FF",
+      borderSoft: "#BAE6FD",
       feeStructure: {
         admissionFee: 6500,
         perCreditTuition: 1800,
@@ -66,17 +88,28 @@ export const createSeedData = () => {
     umsc: {
       id: "umsc",
       name: "Uttara Model Science & Commerce College",
+      bengaliName: "উত্তরা মডেল সায়েন্স অ্যান্ড কমার্স কলেজ",
       shortCode: "UMSC",
+      eiin: "131904",
       regulatoryBody: "NCTB & Dhaka Education Board",
+      boardOrAuthority: "Dhaka Education Board (HSC)",
       mode: "College",
       gradingScale: GRADING_SCALES.NCTB_5_0,
       maxGpa: 5.0,
       activeTerm: "HSC 2026 Session",
       academicSystem: "HSC Group & Practical Lab System",
+      shifts: ["Morning Shift", "Day Shift"],
+      attendanceThreshold: 75,
+      retakePolicy: "best_attempt",
+      maxCreditsPerTerm: 18,
       obeEnabled: false,
       obeThreshold: 60,
       departments: ["Science", "Business Studies", "Humanities"],
       campusAddress: "Sector 7, Road 12, Uttara, Dhaka-1230",
+      accentHex: "#4338CA",
+      accentHoverHex: "#4F46E5",
+      tintBg: "#EEF2FF",
+      borderSoft: "#C7D2FE",
       feeStructure: {
         admissionFee: 8500,
         perCreditTuition: 2200,
@@ -1415,6 +1448,42 @@ export const createSeedData = () => {
         "umsc-stu-3": idx === 3 ? "Absent" : "Present", // 75%
       },
     })),
+    ...["2026-02-01", "2026-02-04", "2026-02-08", "2026-02-12"].map((date, idx) => ({
+      id: `att-umsc-mat-${idx + 1}`,
+      tenantId: "umsc",
+      courseId: "umsc-mat-101",
+      date,
+      records: {
+        "umsc-stu-1": "Present", // 100%
+      },
+    })),
+    ...["2026-02-03", "2026-02-10", "2026-02-17", "2026-02-24"].map((date, idx) => ({
+      id: `att-umsc-lab-${idx + 1}`,
+      tenantId: "umsc",
+      courseId: "umsc-phy-lab",
+      date,
+      records: {
+        "umsc-stu-1": "Present", // 100%
+      },
+    })),
+    ...["2026-02-02", "2026-02-05", "2026-02-09", "2026-02-12"].map((date, idx) => ({
+      id: `att-umsc-acc-${idx + 1}`,
+      tenantId: "umsc",
+      courseId: "umsc-acc-101",
+      date,
+      records: {
+        "umsc-stu-4": "Present", // 100%
+      },
+    })),
+    ...["2026-02-01", "2026-02-04", "2026-02-08", "2026-02-11"].map((date, idx) => ({
+      id: `att-umsc-eco-${idx + 1}`,
+      tenantId: "umsc",
+      courseId: "umsc-eco-201",
+      date,
+      records: {
+        "umsc-stu-5": idx === 3 ? "Absent" : "Present", // 75%
+      },
+    })),
 
     // GMHS Daily Class Attendance
     ...["2026-02-01", "2026-02-02", "2026-02-03", "2026-02-04"].map((date, idx) => ({
@@ -1425,6 +1494,25 @@ export const createSeedData = () => {
       records: {
         "gmhs-stu-1": "Present", // 100%
         "gmhs-stu-2": idx === 3 ? "Absent" : "Present", // 75%
+      },
+    })),
+    ...["2026-02-01", "2026-02-02", "2026-02-03", "2026-02-04"].map((date, idx) => ({
+      id: `att-gmhs-s10-${idx + 1}`,
+      tenantId: "gmhs",
+      courseId: "gmhs-sci-10",
+      date,
+      records: {
+        "gmhs-stu-1": "Present", // 100%
+        "gmhs-stu-2": "Present", // 100%
+      },
+    })),
+    ...["2026-02-01", "2026-02-02", "2026-02-03", "2026-02-04"].map((date, idx) => ({
+      id: `att-gmhs-b10-${idx + 1}`,
+      tenantId: "gmhs",
+      courseId: "gmhs-ban-10",
+      date,
+      records: {
+        "gmhs-stu-1": "Present", // 100%
       },
     })),
     ...["2026-02-01", "2026-02-02", "2026-02-03", "2026-02-04"].map((date, idx) => ({
@@ -2081,6 +2169,131 @@ export const createSeedData = () => {
     },
   ];
 
+  const notices = [
+    {
+      id: "not-dmu-1",
+      tenantId: "dmu",
+      title: "Spring 2026 Mid-Term Examination Admit Card Clearance",
+      body: "Students must maintain >= 75% course attendance and clear all semester dues before downloading official Admit Cards.",
+      category: "Exam",
+      targetRole: "all",
+      urgent: true,
+      publishedAt: "2026-02-22",
+      authorName: "Controller of Examinations, DMU",
+    },
+    {
+      id: "not-dmu-2",
+      tenantId: "dmu",
+      title: "OBE CO-PO Attainment Review Workshop",
+      body: "All CSE & EEE faculty members are requested to finalize CO1–CO4 assessment mappings prior to IQAC audit.",
+      category: "Academic",
+      targetRole: "teacher",
+      urgent: false,
+      publishedAt: "2026-02-19",
+      authorName: "IQAC Cell, DMU",
+    },
+    {
+      id: "not-gmhs-1",
+      tenantId: "gmhs",
+      title: "Morning & Day Shift Guardian Meeting & Monthly Fee Notice",
+      body: "Guardians of Class 6–10 are invited on Saturday at 10:00 AM to review Half-Yearly progress and attendance.",
+      category: "Academic",
+      targetRole: "all",
+      urgent: true,
+      publishedAt: "2026-02-21",
+      authorName: "Principal, GMHS",
+    },
+    {
+      id: "not-umsc-1",
+      tenantId: "umsc",
+      title: "HSC 2026 Practical Lab Notebook Submission Schedule",
+      body: "Class XII Science students must submit Physics & ICT practical notebooks to the laboratory demonstrator by Thursday.",
+      category: "Exam",
+      targetRole: "student",
+      urgent: true,
+      publishedAt: "2026-02-20",
+      authorName: "Academic Council, UMSC",
+    },
+  ];
+
+  const leaveRequests = [
+    {
+      id: "lv-dmu-1",
+      tenantId: "dmu",
+      applicantId: "dmu-stu-2",
+      applicantUid: "dmu-stu-2",
+      applicantName: "Nusrat Jahan Mim",
+      applicantRole: "student",
+      courseId: "dmu-cse-3205",
+      startDate: "2026-02-16",
+      endDate: "2026-02-18",
+      reason: "Hospitalization due to seasonal dengue fever (prescription attached at Registrar office).",
+      status: "Pending",
+      reviewedBy: "",
+    },
+    {
+      id: "lv-gmhs-1",
+      tenantId: "gmhs",
+      applicantId: "gmhs-stu-2",
+      applicantUid: "gmhs-stu-2",
+      applicantName: "Maliha Rahman",
+      applicantRole: "student",
+      courseId: "gmhs-mat-10",
+      startDate: "2026-02-04",
+      endDate: "2026-02-04",
+      reason: "Family medical emergency.",
+      status: "Pending",
+      reviewedBy: "",
+    },
+  ];
+
+  const expenses = [
+    {
+      id: "exp-dmu-1",
+      tenantId: "dmu",
+      date: "2026-02-05",
+      category: "Lab Equipment",
+      description: "Networking Switch & Embedded Systems Kits (CSE/EEE Labs)",
+      amount: 42000,
+      channel: "Bank Challan",
+      voucherRef: "VCH-DMU-2026-011",
+      recordedBy: "Md. Shafiqur Rahman",
+    },
+    {
+      id: "exp-dmu-2",
+      tenantId: "dmu",
+      date: "2026-02-12",
+      category: "Utilities & Campus Maintenance",
+      description: "DESCO Electricity & Fiber Internet Bandwidth (February 2026)",
+      amount: 28500,
+      channel: "Bank Challan",
+      voucherRef: "VCH-DMU-2026-019",
+      recordedBy: "Md. Shafiqur Rahman",
+    },
+    {
+      id: "exp-gmhs-1",
+      tenantId: "gmhs",
+      date: "2026-02-08",
+      category: "Exam Printing & Stationery",
+      description: "Half-Yearly Question Paper Printing & Marksheet Forms",
+      amount: 6500,
+      channel: "Cash Counter",
+      voucherRef: "VCH-GMHS-2026-004",
+      recordedBy: "Accounts Office, GMHS",
+    },
+    {
+      id: "exp-umsc-1",
+      tenantId: "umsc",
+      date: "2026-02-10",
+      category: "Science Lab Consumables",
+      description: "Physics Optical Bench & Chemistry Reagents",
+      amount: 11200,
+      channel: "Cash Counter",
+      voucherRef: "VCH-UMSC-2026-007",
+      recordedBy: "Accounts Office, UMSC",
+    },
+  ];
+
   return {
     activeTenantId: "dmu",
     activeRole: "admin",
@@ -2111,6 +2324,9 @@ export const createSeedData = () => {
     ledgerEntries,
     obeConfigs,
     admissions,
+    notices,
+    leaveRequests,
+    expenses,
     auditLogs,
   };
 };

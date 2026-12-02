@@ -64,6 +64,7 @@ const GROUP_MAP = {
   assign: "academics",
   attendance: "academics",
   marks: "academics",
+  tabulation: "academics",
   registration: "academics",
   routine: "academics",
   transcript: "academics",
@@ -76,7 +77,11 @@ const GROUP_MAP = {
   fees: "finance",
   invoices: "finance",
   reconcile: "finance",
+  reconciliation: "finance",
+  cashbook: "finance",
   structures: "finance",
+  notices: "admin",
+  settings: "admin",
   audit: "admin",
 };
 
@@ -94,6 +99,7 @@ const ERPShell = ({ navItems = [], activeTab, onTabChange, children }) => {
   const {
     state,
     activeTenant,
+    allTenants = [],
     activeRole,
     activeUser,
     tenantUsers,
@@ -103,6 +109,7 @@ const ERPShell = ({ navItems = [], activeTab, onTabChange, children }) => {
     tenantWaivers,
     tenantLedger,
     tenantAdmissions,
+    tenantLeaveRequests = [],
     sandboxMode,
     toggleSandboxMode,
     firestoreLoading,
@@ -158,6 +165,7 @@ const ERPShell = ({ navItems = [], activeTab, onTabChange, children }) => {
   const alerts = useMemo(() => {
     const items = [];
     const students = tenantUsers.filter((u) => u.role === "student");
+    const threshold = activeTenant.attendanceThreshold || ATTENDANCE_THRESHOLD;
 
     const shortageStudents = new Set();
     tenantEnrollments.forEach((enr) => {
@@ -167,11 +175,16 @@ const ERPShell = ({ navItems = [], activeTab, onTabChange, children }) => {
       const sessions = tenantAttendanceSessions.filter(
         (s) => s.courseId === course.id
       );
-      const stats = computeCourseAttendancePercent(sessions, student.id);
+      const stats = computeCourseAttendancePercent(
+        sessions,
+        student.id,
+        tenantLeaveRequests,
+        course.id
+      );
       const waived = tenantWaivers.some(
         (w) => w.studentId === student.id && w.courseId === course.id
       );
-      if (stats.percent < ATTENDANCE_THRESHOLD && !waived) {
+      if (stats.percent < threshold && !waived) {
         shortageStudents.add(student.id);
       }
     });
@@ -182,7 +195,7 @@ const ERPShell = ({ navItems = [], activeTab, onTabChange, children }) => {
         severity: "warning",
         title: `${shortageStudents.size} student${
           shortageStudents.size > 1 ? "s" : ""
-        } below 75% attendance`,
+        } below ${threshold}% attendance`,
         detail: "Exam Admit Card clearance blocked unless waiver is approved.",
         icon: AlertTriangle,
         action: () => {
@@ -199,14 +212,14 @@ const ERPShell = ({ navItems = [], activeTab, onTabChange, children }) => {
       items.push({
         id: "alert-challans",
         severity: "info",
-        title: `${pendingChallans.length} Bank Challan${
+        title: `${pendingChallans.length} payment${
           pendingChallans.length > 1 ? "s" : ""
         } pending verification`,
         detail: `Total awaiting reconciliation: ${formatBDT(total)}`,
         icon: Landmark,
         action: () => {
           switchRole("accounts");
-          onTabChange?.("reconcile");
+          onTabChange?.("reconciliation");
           setNotificationsOpen(false);
         },
       });
@@ -232,12 +245,32 @@ const ERPShell = ({ navItems = [], activeTab, onTabChange, children }) => {
       });
     }
 
+    const pendingMembers = tenantUsers.filter((u) => u.status === "Pending");
+    if (pendingMembers.length > 0) {
+      items.push({
+        id: "alert-pending-members",
+        severity: "warning",
+        title: `${pendingMembers.length} member account${
+          pendingMembers.length > 1 ? "s" : ""
+        } awaiting approval`,
+        detail: "Activate self-registered accounts in Institution Settings.",
+        icon: Users,
+        action: () => {
+          switchRole("admin");
+          onTabChange?.("settings");
+          setNotificationsOpen(false);
+        },
+      });
+    }
+
     return items;
   }, [
+    activeTenant.attendanceThreshold,
     tenantUsers,
     tenantEnrollments,
     tenantCourses,
     tenantAttendanceSessions,
+    tenantLeaveRequests,
     tenantWaivers,
     tenantLedger,
     tenantAdmissions,
@@ -282,7 +315,7 @@ const ERPShell = ({ navItems = [], activeTab, onTabChange, children }) => {
 
   const handleTenantSwitch = (nextTenantId) => {
     if (nextTenantId === state.activeTenantId) return;
-    const portal = getPortalByTenantId(nextTenantId);
+    const portal = getPortalByTenantId(nextTenantId, allTenants);
     switchTenant(nextTenantId);
     navigate(portal.route);
     addToast({
@@ -304,9 +337,17 @@ const ERPShell = ({ navItems = [], activeTab, onTabChange, children }) => {
             } gap-2 shrink-0`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-tenant text-white flex items-center justify-center font-bold text-xs tracking-tight shadow-xs shrink-0 transition-colors">
-                {activeTenant.shortCode}
-              </div>
+              {activeTenant.logoDataUrl ? (
+                <img
+                  src={activeTenant.logoDataUrl}
+                  alt={activeTenant.shortCode}
+                  className="w-9 h-9 rounded-lg object-contain border border-slate-200 bg-white p-0.5 shrink-0"
+                />
+              ) : (
+                <div className="w-9 h-9 rounded-lg bg-tenant text-white flex items-center justify-center font-bold text-xs tracking-tight shadow-xs shrink-0 transition-colors">
+                  {activeTenant.shortCode}
+                </div>
+              )}
               {!collapsed && (
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-slate-900 truncate leading-tight">
@@ -602,12 +643,12 @@ const ERPShell = ({ navItems = [], activeTab, onTabChange, children }) => {
                 data-testid="portal-switcher-select"
                 value={state.activeTenantId}
                 onChange={(e) => handleTenantSwitch(e.target.value)}
-                className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer pr-1"
+                className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer pr-1 max-w-[220px]"
               >
-                {PORTAL_DEFINITIONS.map((p) => (
-                  <option key={p.tenantId} value={p.tenantId}>
-                    {p.mode} · {p.tenantId.toUpperCase()} (
-                    {p.mode === "University" ? "UGC 4.00" : "NCTB 5.00"})
+                {(allTenants.length > 0 ? allTenants : PORTAL_DEFINITIONS.map((p) => ({ id: p.tenantId, mode: p.mode, shortCode: p.tenantId.toUpperCase() }))).map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.mode} · {item.shortCode || item.id.toUpperCase()} (
+                    {item.mode === "University" ? "UGC 4.00" : "NCTB 5.00"})
                   </option>
                 ))}
               </select>
@@ -725,9 +766,12 @@ const ERPShell = ({ navItems = [], activeTab, onTabChange, children }) => {
             onChange={(e) => handleTenantSwitch(e.target.value)}
             className="flex-1 min-w-0 px-2 py-1.5 text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded-md truncate"
           >
-            <option value="dmu">University · DMU (UGC 4.00)</option>
-            <option value="gmhs">School · GMHS (NCTB 5.00)</option>
-            <option value="umsc">College · UMSC (NCTB 5.00)</option>
+            {(allTenants.length > 0 ? allTenants : PORTAL_DEFINITIONS.map((p) => ({ id: p.tenantId, mode: p.mode, shortCode: p.tenantId.toUpperCase() }))).map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.mode} · {item.shortCode || item.id.toUpperCase()} (
+                {item.mode === "University" ? "UGC 4.00" : "NCTB 5.00"})
+              </option>
+            ))}
           </select>
           <select
             aria-label="Select Academic Session Mobile"

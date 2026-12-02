@@ -2,22 +2,34 @@
   "entities": {
     "Tenant": {
       "title": "Tenant",
-      "description": "Institution tenant configuration (University, School, or College) with grading scale, active term, and fee schedule.",
+      "description": "Institution tenant configuration (University, School, or College) with grading scale, active term, academic thresholds, and fee schedule.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "bengaliName": { "type": "string", "maxLength": 160 },
         "shortCode": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "eiin": { "type": "string", "maxLength": 32 },
         "regulatoryBody": { "type": "string", "maxLength": 160 },
+        "boardOrAuthority": { "type": "string", "maxLength": 120 },
         "mode": { "type": "string", "enum": ["University", "School", "College"] },
         "gradingScale": { "type": "string", "enum": ["UGC_4_0", "NCTB_5_0"] },
         "maxGpa": { "type": "number" },
         "activeTerm": { "type": "string", "minLength": 2, "maxLength": 80 },
         "academicSystem": { "type": "string", "maxLength": 120 },
+        "shifts": { "type": "array" },
+        "attendanceThreshold": { "type": "number" },
+        "retakePolicy": { "type": "string", "enum": ["best_attempt", "latest_attempt", "average_attempt"] },
+        "maxCreditsPerTerm": { "type": "number" },
         "obeEnabled": { "type": "boolean" },
         "obeThreshold": { "type": "number" },
         "departments": { "type": "array" },
         "campusAddress": { "type": "string", "maxLength": 240 },
+        "accentHex": { "type": "string", "maxLength": 16 },
+        "accentHoverHex": { "type": "string", "maxLength": 16 },
+        "tintBg": { "type": "string", "maxLength": 16 },
+        "borderSoft": { "type": "string", "maxLength": 16 },
+        "logoDataUrl": { "type": "string", "maxLength": 200000 },
         "feeStructure": { "type": "object" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -38,7 +50,7 @@
         "designation": { "type": "string", "maxLength": 100 },
         "batch": { "type": "string", "maxLength": 60 },
         "semesterLevel": { "type": "string", "maxLength": 60 },
-        "status": { "type": "string", "enum": ["Active", "Probation", "Suspended"] },
+        "status": { "type": "string", "enum": ["Active", "Pending", "Probation", "Suspended"] },
         "scholarshipPercent": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -73,11 +85,13 @@
         "semester": { "type": "string", "maxLength": 80 },
         "section": { "type": "string", "maxLength": 16 },
         "facultyId": { "type": "string", "maxLength": 128 },
+        "facultyUid": { "type": "string", "maxLength": 128 },
         "facultyName": { "type": "string", "maxLength": 120 },
         "schedule": { "type": "string", "maxLength": 120 },
         "room": { "type": "string", "maxLength": 60 },
         "capacity": { "type": "number" },
         "isCore": { "type": "boolean" },
+        "isOptional": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -95,6 +109,8 @@
         "courseId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "semester": { "type": "string", "maxLength": 80 },
         "marks": { "type": "object" },
+        "status": { "type": "string", "enum": ["Enrolled", "W", "I"] },
+        "isOptional": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -148,6 +164,8 @@
         "courseName": { "type": "string", "maxLength": 160 },
         "credits": { "type": "number" },
         "totalMarks": { "type": "number" },
+        "status": { "type": "string", "enum": ["Graded", "W", "I"] },
+        "isOptional": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "tenantId", "studentId", "semester", "semesterOrder", "courseCode", "credits", "totalMarks"]
@@ -188,7 +206,7 @@
     },
     "Transaction": {
       "title": "Transaction",
-      "description": "Tenant-scoped student fee payment transactions (bKash, Nagad, Rocket, SSLCommerz, Bank Challan).",
+      "description": "Tenant-scoped student fee payment transactions (bKash, Nagad, Rocket, SSLCommerz, Bank Challan, Cash Counter).",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -200,7 +218,7 @@
         "category": { "type": "string", "enum": ["Payment"] },
         "description": { "type": "string", "maxLength": 240 },
         "amount": { "type": "number" },
-        "channel": { "type": "string", "enum": ["bKash", "Nagad", "Rocket", "SSLCommerz", "Bank Challan"] },
+        "channel": { "type": "string", "enum": ["bKash", "Nagad", "Rocket", "SSLCommerz", "Bank Challan", "Cash Counter"] },
         "walletNumber": { "type": "string", "maxLength": 32 },
         "referenceId": { "type": "string", "maxLength": 80 },
         "reconciled": { "type": "boolean" },
@@ -231,6 +249,64 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "tenantId", "applicantName", "email", "department", "stage", "appliedAt"]
+    },
+    "Notice": {
+      "title": "Notice",
+      "description": "Role-targeted institutional notice and circular.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 2000 },
+        "category": { "type": "string", "enum": ["Academic", "Exam", "Finance", "Holiday", "General"] },
+        "targetRole": { "type": "string", "enum": ["all", "student", "teacher", "accounts"] },
+        "urgent": { "type": "boolean" },
+        "publishedAt": { "type": "string", "maxLength": 32 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "title", "category", "targetRole", "publishedAt"]
+    },
+    "LeaveRequest": {
+      "title": "LeaveRequest",
+      "description": "Student or teacher medical/personal leave request linked to attendance excusal.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantId": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "applicantUid": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "applicantName": { "type": "string", "maxLength": 120 },
+        "applicantRole": { "type": "string", "enum": ["student", "teacher"] },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected"] },
+        "reviewedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "applicantId", "applicantUid", "startDate", "endDate", "reason", "status"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Institutional cashbook expenditure voucher.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "amount": { "type": "number" },
+        "channel": { "type": "string", "maxLength": 64 },
+        "voucherRef": { "type": "string", "maxLength": 64 },
+        "recordedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "date", "category", "description", "amount"]
     },
     "AuditLog": {
       "title": "AuditLog",
@@ -297,6 +373,18 @@
     "/tenants/{tenantId}/admissions/{applicantId}": {
       "schema": { "$ref": "#/entities/Admission" },
       "description": "Tenant-scoped admission pipeline applicants."
+    },
+    "/tenants/{tenantId}/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/Notice" },
+      "description": "Tenant-scoped role-targeted institutional notices."
+    },
+    "/tenants/{tenantId}/leave_requests/{leaveId}": {
+      "schema": { "$ref": "#/entities/LeaveRequest" },
+      "description": "Tenant-scoped leave requests linked to attendance excusal."
+    },
+    "/tenants/{tenantId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Tenant-scoped institutional cashbook expenses."
     },
     "/tenants/{tenantId}/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },

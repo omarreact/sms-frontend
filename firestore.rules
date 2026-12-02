@@ -39,10 +39,11 @@ service cloud.firestore {
       return /databases/$(database)/documents/tenants/$(tenantId)/users/$(uid);
     }
 
+    // Pending and Suspended users are strictly excluded from active membership
     function isActiveTenantMember(tenantId) {
       return isVerifiedUser() &&
         exists(tenantUserPath(tenantId, request.auth.uid)) &&
-        get(tenantUserPath(tenantId, request.auth.uid)).data.status != 'Suspended';
+        get(tenantUserPath(tenantId, request.auth.uid)).data.status in ['Active', 'Probation'];
     }
 
     function tenantRole(tenantId) {
@@ -78,24 +79,39 @@ service cloud.firestore {
     function isValidTenant(data, tenantId) {
       return data.keys().hasAll(['id', 'name', 'shortCode', 'mode', 'gradingScale', 'maxGpa', 'activeTerm', 'feeStructure', 'updatedAt']) &&
         data.keys().hasOnly([
-          'id', 'name', 'shortCode', 'regulatoryBody', 'mode', 'gradingScale',
-          'maxGpa', 'activeTerm', 'academicSystem', 'obeEnabled', 'obeThreshold',
-          'departments', 'campusAddress', 'feeStructure', 'updatedAt'
+          'id', 'name', 'bengaliName', 'shortCode', 'eiin', 'regulatoryBody', 'boardOrAuthority',
+          'mode', 'gradingScale', 'maxGpa', 'activeTerm', 'academicSystem', 'shifts',
+          'attendanceThreshold', 'retakePolicy', 'maxCreditsPerTerm',
+          'obeEnabled', 'obeThreshold', 'departments', 'campusAddress',
+          'accentHex', 'accentHoverHex', 'tintBg', 'borderSoft', 'logoDataUrl',
+          'feeStructure', 'updatedAt'
         ]) &&
         data.id == tenantId &&
         isValidId(data.id) &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        (!('bengaliName' in data) || (data.bengaliName is string && data.bengaliName.size() <= 160)) &&
         data.shortCode is string && data.shortCode.size() >= 2 && data.shortCode.size() <= 20 &&
+        (!('eiin' in data) || (data.eiin is string && data.eiin.size() <= 32)) &&
         (!('regulatoryBody' in data) || (data.regulatoryBody is string && data.regulatoryBody.size() <= 160)) &&
+        (!('boardOrAuthority' in data) || (data.boardOrAuthority is string && data.boardOrAuthority.size() <= 120)) &&
         data.mode in ['University', 'School', 'College'] &&
         data.gradingScale in ['UGC_4_0', 'NCTB_5_0'] &&
         data.maxGpa is number && data.maxGpa > 0 && data.maxGpa <= 5.0 &&
         data.activeTerm is string && data.activeTerm.size() >= 2 && data.activeTerm.size() <= 80 &&
         (!('academicSystem' in data) || (data.academicSystem is string && data.academicSystem.size() <= 120)) &&
+        (!('shifts' in data) || (data.shifts is list && data.shifts.size() <= 10 && (data.shifts.size() == 0 || data.shifts[0] is string))) &&
+        (!('attendanceThreshold' in data) || (data.attendanceThreshold is number && data.attendanceThreshold >= 40 && data.attendanceThreshold <= 100)) &&
+        (!('retakePolicy' in data) || data.retakePolicy in ['best_attempt', 'latest_attempt', 'average_attempt']) &&
+        (!('maxCreditsPerTerm' in data) || (data.maxCreditsPerTerm is number && data.maxCreditsPerTerm >= 3 && data.maxCreditsPerTerm <= 36)) &&
         (!('obeEnabled' in data) || data.obeEnabled is bool) &&
         (!('obeThreshold' in data) || (data.obeThreshold is number && data.obeThreshold >= 40 && data.obeThreshold <= 90)) &&
         (!('departments' in data) || (data.departments is list && data.departments.size() >= 1 && data.departments.size() <= 30 && data.departments[0] is string)) &&
         (!('campusAddress' in data) || (data.campusAddress is string && data.campusAddress.size() <= 240)) &&
+        (!('accentHex' in data) || (data.accentHex is string && data.accentHex.size() <= 16)) &&
+        (!('accentHoverHex' in data) || (data.accentHoverHex is string && data.accentHoverHex.size() <= 16)) &&
+        (!('tintBg' in data) || (data.tintBg is string && data.tintBg.size() <= 16)) &&
+        (!('borderSoft' in data) || (data.borderSoft is string && data.borderSoft.size() <= 16)) &&
+        (!('logoDataUrl' in data) || (data.logoDataUrl is string && data.logoDataUrl.size() <= 200000)) &&
         data.feeStructure is map &&
         data.feeStructure.keys().hasAll(['admissionFee', 'perCreditTuition', 'labFee', 'libraryFee', 'examFee']) &&
         data.feeStructure.keys().hasOnly(['admissionFee', 'perCreditTuition', 'labFee', 'libraryFee', 'examFee']) &&
@@ -125,7 +141,7 @@ service cloud.firestore {
         (!('designation' in data) || (data.designation is string && data.designation.size() <= 100)) &&
         (!('batch' in data) || (data.batch is string && data.batch.size() <= 60)) &&
         (!('semesterLevel' in data) || (data.semesterLevel is string && data.semesterLevel.size() <= 60)) &&
-        data.status in ['Active', 'Probation', 'Suspended'] &&
+        data.status in ['Active', 'Pending', 'Probation', 'Suspended'] &&
         (!('scholarshipPercent' in data) || (data.scholarshipPercent is number && data.scholarshipPercent >= 0 && data.scholarshipPercent <= 100)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -147,7 +163,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'tenantId', 'courseCode', 'courseName', 'department', 'credits',
           'prerequisite', 'semester', 'section', 'facultyId', 'facultyUid', 'facultyName',
-          'schedule', 'room', 'capacity', 'isCore', 'createdAt', 'updatedAt'
+          'schedule', 'room', 'capacity', 'isCore', 'isOptional', 'createdAt', 'updatedAt'
         ]) &&
         data.id == courseId &&
         isValidId(data.id) &&
@@ -166,13 +182,38 @@ service cloud.firestore {
         (!('room' in data) || (data.room is string && data.room.size() <= 60)) &&
         (!('capacity' in data) || (data.capacity is number && data.capacity >= 1 && data.capacity <= 500)) &&
         (!('isCore' in data) || data.isCore is bool) &&
+        (!('isOptional' in data) || data.isOptional is bool) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
+    function isValidMarksMap(marks) {
+      return marks is map && (
+        (marks.keys().hasAll(['quiz', 'assignment', 'midterm', 'final']) &&
+         marks.keys().hasOnly(['quiz', 'assignment', 'midterm', 'final']) &&
+         marks.quiz is number && marks.quiz >= 0 && marks.quiz <= 10 &&
+         marks.assignment is number && marks.assignment >= 0 && marks.assignment <= 10 &&
+         marks.midterm is number && marks.midterm >= 0 && marks.midterm <= 30 &&
+         marks.final is number && marks.final >= 0 && marks.final <= 50) ||
+        (marks.keys().hasAll(['markFormat', 'cq', 'mcq', 'practical']) &&
+         marks.keys().hasOnly(['markFormat', 'cq', 'mcq', 'practical']) &&
+         marks.markFormat == 'cq_mcq' &&
+         marks.cq is number && marks.cq >= 0 && marks.cq <= 70 &&
+         marks.mcq is number && marks.mcq >= 0 && marks.mcq <= 30 &&
+         marks.practical is number && marks.practical >= 0 && marks.practical <= 25)
+      );
+    }
+
+    function isZeroMarks(marks) {
+      return (marks.keys().hasAll(['quiz', 'assignment', 'midterm', 'final']) &&
+        marks.quiz == 0 && marks.assignment == 0 && marks.midterm == 0 && marks.final == 0) ||
+        (marks.keys().hasAll(['cq', 'mcq', 'practical']) &&
+        marks.cq == 0 && marks.mcq == 0 && marks.practical == 0);
+    }
+
     function isValidEnrollment(data, tenantId, enrollmentId) {
       return data.keys().hasAll(['id', 'tenantId', 'studentId', 'studentUid', 'courseId', 'semester', 'marks', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'tenantId', 'studentId', 'studentUid', 'courseId', 'facultyUid', 'semester', 'marks', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'studentId', 'studentUid', 'courseId', 'facultyUid', 'semester', 'marks', 'status', 'isOptional', 'createdAt', 'updatedAt']) &&
         data.id == enrollmentId &&
         isValidId(data.id) &&
         data.tenantId == tenantId &&
@@ -181,13 +222,9 @@ service cloud.firestore {
         isValidId(data.courseId) &&
         (!('facultyUid' in data) || (data.facultyUid is string && data.facultyUid.size() <= 128)) &&
         data.semester is string && data.semester.size() >= 2 && data.semester.size() <= 80 &&
-        data.marks is map &&
-        data.marks.keys().hasAll(['quiz', 'assignment', 'midterm', 'final']) &&
-        data.marks.keys().hasOnly(['quiz', 'assignment', 'midterm', 'final']) &&
-        data.marks.quiz is number && data.marks.quiz >= 0 && data.marks.quiz <= 10 &&
-        data.marks.assignment is number && data.marks.assignment >= 0 && data.marks.assignment <= 10 &&
-        data.marks.midterm is number && data.marks.midterm >= 0 && data.marks.midterm <= 30 &&
-        data.marks.final is number && data.marks.final >= 0 && data.marks.final <= 50 &&
+        (!('status' in data) || data.status in ['Enrolled', 'W', 'I']) &&
+        (!('isOptional' in data) || data.isOptional is bool) &&
+        isValidMarksMap(data.marks) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -225,7 +262,7 @@ service cloud.firestore {
 
     function isValidGradeRecord(data, tenantId, gradeId) {
       return data.keys().hasAll(['id', 'tenantId', 'studentId', 'studentUid', 'semester', 'semesterOrder', 'courseCode', 'courseName', 'credits', 'totalMarks', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'tenantId', 'studentId', 'studentUid', 'semester', 'semesterOrder', 'courseCode', 'courseName', 'credits', 'totalMarks', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'studentId', 'studentUid', 'semester', 'semesterOrder', 'courseCode', 'courseName', 'credits', 'totalMarks', 'status', 'isOptional', 'createdAt']) &&
         data.id == gradeId &&
         isValidId(data.id) &&
         data.tenantId == tenantId &&
@@ -237,6 +274,8 @@ service cloud.firestore {
         data.courseName is string && data.courseName.size() >= 2 && data.courseName.size() <= 160 &&
         data.credits is number && data.credits >= 0.5 && data.credits <= 12 &&
         data.totalMarks is number && data.totalMarks >= 0 && data.totalMarks <= 100 &&
+        (!('status' in data) || data.status in ['Graded', 'W', 'I']) &&
+        (!('isOptional' in data) || data.isOptional is bool) &&
         data.createdAt is timestamp;
     }
 
@@ -285,7 +324,7 @@ service cloud.firestore {
         data.category == 'Payment' &&
         data.description is string && data.description.size() >= 2 && data.description.size() <= 240 &&
         data.amount is number && data.amount > 0 && data.amount <= 5000000 &&
-        data.channel in ['bKash', 'Nagad', 'Rocket', 'SSLCommerz', 'Bank Challan'] &&
+        data.channel in ['bKash', 'Nagad', 'Rocket', 'SSLCommerz', 'Bank Challan', 'Cash Counter'] &&
         (!('walletNumber' in data) || (data.walletNumber is string && data.walletNumber.size() <= 32)) &&
         data.referenceId is string && data.referenceId.size() >= 4 && data.referenceId.size() <= 80 &&
         data.reconciled is bool &&
@@ -316,6 +355,58 @@ service cloud.firestore {
         (!('enrolledStudentId' in data) || (data.enrolledStudentId is string && data.enrolledStudentId.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidNotice(data, tenantId, noticeId) {
+      return data.keys().hasAll(['id', 'tenantId', 'title', 'category', 'targetRole', 'publishedAt', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'title', 'body', 'category', 'targetRole', 'urgent', 'publishedAt', 'authorName', 'createdAt']) &&
+        data.id == noticeId &&
+        isValidId(data.id) &&
+        data.tenantId == tenantId &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        (!('body' in data) || (data.body is string && data.body.size() <= 2000)) &&
+        data.category in ['Academic', 'Exam', 'Finance', 'Holiday', 'General'] &&
+        data.targetRole in ['all', 'student', 'teacher', 'accounts'] &&
+        (!('urgent' in data) || data.urgent is bool) &&
+        data.publishedAt is string && data.publishedAt.size() == 10 &&
+        (!('authorName' in data) || (data.authorName is string && data.authorName.size() <= 120)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidLeaveRequest(data, tenantId, leaveId) {
+      return data.keys().hasAll(['id', 'tenantId', 'applicantId', 'applicantUid', 'startDate', 'endDate', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'applicantId', 'applicantUid', 'applicantName', 'applicantRole', 'courseId', 'startDate', 'endDate', 'reason', 'status', 'reviewedBy', 'createdAt', 'updatedAt']) &&
+        data.id == leaveId &&
+        isValidId(data.id) &&
+        data.tenantId == tenantId &&
+        isValidId(data.applicantId) &&
+        isValidId(data.applicantUid) &&
+        (!('applicantName' in data) || (data.applicantName is string && data.applicantName.size() <= 120)) &&
+        (!('applicantRole' in data) || data.applicantRole in ['student', 'teacher']) &&
+        (!('courseId' in data) || (data.courseId is string && data.courseId.size() <= 128)) &&
+        data.startDate is string && data.startDate.size() == 10 &&
+        data.endDate is string && data.endDate.size() == 10 &&
+        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 500 &&
+        data.status in ['Pending', 'Approved', 'Rejected'] &&
+        (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 120)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data, tenantId, expenseId) {
+      return data.keys().hasAll(['id', 'tenantId', 'date', 'category', 'description', 'amount', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'date', 'category', 'description', 'amount', 'channel', 'voucherRef', 'recordedBy', 'createdAt']) &&
+        data.id == expenseId &&
+        isValidId(data.id) &&
+        data.tenantId == tenantId &&
+        data.date is string && data.date.size() == 10 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 80 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 240 &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        (!('channel' in data) || (data.channel is string && data.channel.size() <= 64)) &&
+        (!('voucherRef' in data) || (data.voucherRef is string && data.voucherRef.size() <= 64)) &&
+        (!('recordedBy' in data) || (data.recordedBy is string && data.recordedBy.size() <= 120)) &&
+        data.createdAt is timestamp;
     }
 
     function isValidAuditLog(data, tenantId, logId) {
@@ -369,7 +460,7 @@ service cloud.firestore {
           resource.data.uid == request.auth.uid
         );
 
-        // Self-registration strictly locked to student + Active + own UID
+        // Self-registration strictly locked to student + Pending approval + own UID
         allow create: if isVerifiedUser() &&
           isValidId(tenantId) &&
           isValidId(userId) &&
@@ -378,7 +469,7 @@ service cloud.firestore {
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time && (
             isTenantAdmin(tenantId) ||
-            (userId == request.auth.uid && incoming().uid == request.auth.uid && incoming().role == 'student' && incoming().status == 'Active')
+            (userId == request.auth.uid && incoming().uid == request.auth.uid && incoming().role == 'student' && incoming().status == 'Pending')
           );
 
         allow update: if isVerifiedUser() &&
@@ -391,7 +482,8 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time && (
             isTenantAdmin(tenantId) ||
-            (userId == request.auth.uid &&
+            (isActiveTenantMember(tenantId) &&
+              userId == request.auth.uid &&
               incoming().role == existing().role &&
               incoming().status == existing().status &&
               incoming().scholarshipPercent == existing().scholarshipPercent &&
@@ -437,11 +529,12 @@ service cloud.firestore {
 
       // 2. /tenants/{tenantId}/courses/{courseId}
       match /courses/{courseId} {
-        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(courseId) && isActiveTenantMember(tenantId);
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(courseId) && (
+          isBootstrappedAdmin() || isActiveTenantMember(tenantId)
+        );
         allow list: if isVerifiedUser() && (
           isBootstrappedAdmin() ||
-          resource.data.facultyUid == request.auth.uid ||
-          resource.data.tenantId == tenantId
+          resource.data.facultyUid == request.auth.uid
         );
 
         allow create: if isVerifiedUser() &&
@@ -488,10 +581,7 @@ service cloud.firestore {
             isTenantAdmin(tenantId) ||
             (isActiveTenantMember(tenantId) &&
               incoming().studentUid == request.auth.uid &&
-              incoming().marks.quiz == 0 &&
-              incoming().marks.assignment == 0 &&
-              incoming().marks.midterm == 0 &&
-              incoming().marks.final == 0)
+              isZeroMarks(incoming().marks))
           );
 
         allow update: if isVerifiedUser() &&
@@ -506,7 +596,7 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time && (
             isTenantAdmin(tenantId) ||
-            (isTenantTeacher(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['marks', 'updatedAt']))
+            (isTenantTeacher(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['marks', 'status', 'updatedAt']))
           );
 
         allow delete: if isVerifiedUser() && isValidId(tenantId) && isValidId(enrollmentId) && (
@@ -517,7 +607,9 @@ service cloud.firestore {
 
       // 4. /tenants/{tenantId}/attendance/{sessionId}
       match /attendance/{sessionId} {
-        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(sessionId) && isActiveTenantMember(tenantId);
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(sessionId) && (
+          isBootstrappedAdmin() || isActiveTenantMember(tenantId)
+        );
         allow list: if isVerifiedUser() && (
           isBootstrappedAdmin() ||
           resource.data.updatedByUid == request.auth.uid ||
@@ -607,11 +699,10 @@ service cloud.firestore {
 
       // 6. /tenants/{tenantId}/obe_mappings/{courseId}
       match /obe_mappings/{courseId} {
-        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(courseId) && isActiveTenantMember(tenantId);
-        allow list: if isVerifiedUser() && (
-          isBootstrappedAdmin() ||
-          resource.data.tenantId == tenantId
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(courseId) && (
+          isBootstrappedAdmin() || isActiveTenantMember(tenantId)
         );
+        allow list: if isVerifiedUser() && isBootstrappedAdmin();
 
         allow create: if isVerifiedUser() &&
           isValidId(tenantId) &&
@@ -648,6 +739,7 @@ service cloud.firestore {
           resource.data.studentUid == request.auth.uid
         );
 
+        // Non-staff can ONLY create DEBIT Course Add Tuition invoices (never CREDIT / Waiver)
         allow create: if isVerifiedUser() &&
           isValidId(tenantId) &&
           isValidId(invoiceId) &&
@@ -658,7 +750,9 @@ service cloud.firestore {
             isTenantAccounts(tenantId) ||
             (isActiveTenantMember(tenantId) &&
               incoming().studentUid == request.auth.uid &&
-              incoming().category in ['Course Add Tuition', 'Waiver'])
+              incoming().type == 'DEBIT' &&
+              incoming().category == 'Course Add Tuition' &&
+              incoming().reconciled == false)
           );
 
         // Financial invoices cannot be silently overwritten or deleted
@@ -678,6 +772,7 @@ service cloud.firestore {
           resource.data.studentUid == request.auth.uid
         );
 
+        // Student self-submitted transactions MUST start unreconciled (reconciled == false)
         allow create: if isVerifiedUser() &&
           isValidId(tenantId) &&
           isValidId(transactionId) &&
@@ -687,10 +782,12 @@ service cloud.firestore {
           incoming().updatedAt == request.time && (
             isTenantAdmin(tenantId) ||
             isTenantAccounts(tenantId) ||
-            (isActiveTenantMember(tenantId) && incoming().studentUid == request.auth.uid)
+            (isActiveTenantMember(tenantId) &&
+              incoming().studentUid == request.auth.uid &&
+              incoming().reconciled == false)
           );
 
-        // Only Accounts or Admin can mark a pending Bank Challan transaction as reconciled
+        // Only Accounts or Admin can reconcile a pending transaction
         allow update: if isVerifiedUser() &&
           isValidId(tenantId) &&
           isValidId(transactionId) &&
@@ -745,7 +842,82 @@ service cloud.firestore {
         allow delete: if isBootstrappedAdmin() && isValidId(tenantId) && isValidId(applicantId);
       }
 
-      // 10. /tenants/{tenantId}/audit_logs/{logId} (Append-only immutable)
+      // 10. /tenants/{tenantId}/notices/{noticeId}
+      match /notices/{noticeId} {
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(noticeId) && (
+          isBootstrappedAdmin() || isActiveTenantMember(tenantId)
+        );
+        allow list: if isVerifiedUser() && isBootstrappedAdmin();
+
+        allow create: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(noticeId) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+          isValidNotice(incoming(), tenantId, noticeId) &&
+          incoming().createdAt == request.time &&
+          isTenantAdmin(tenantId);
+
+        allow update: if false;
+        allow delete: if isTenantAdmin(tenantId) && isValidId(tenantId) && isValidId(noticeId);
+      }
+
+      // 11. /tenants/{tenantId}/leave_requests/{leaveId}
+      match /leave_requests/{leaveId} {
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(leaveId) && (
+          resource.data.applicantUid == request.auth.uid || isTenantStaff(tenantId)
+        );
+        allow list: if isVerifiedUser() && (
+          isBootstrappedAdmin() || resource.data.applicantUid == request.auth.uid
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(leaveId) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+          isValidLeaveRequest(incoming(), tenantId, leaveId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isActiveTenantMember(tenantId) &&
+          incoming().applicantUid == request.auth.uid &&
+          incoming().status == 'Pending';
+
+        allow update: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(leaveId) &&
+          isValidLeaveRequest(incoming(), tenantId, leaveId) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().applicantId == existing().applicantId &&
+          incoming().applicantUid == existing().applicantUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          existing().status == 'Pending' &&
+          isTenantAdmin(tenantId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'updatedAt']);
+
+        allow delete: if isBootstrappedAdmin() && isValidId(tenantId) && isValidId(leaveId);
+      }
+
+      // 12. /tenants/{tenantId}/expenses/{expenseId}
+      match /expenses/{expenseId} {
+        allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(expenseId) && (
+          isTenantAdmin(tenantId) || isTenantAccounts(tenantId)
+        );
+        allow list: if isVerifiedUser() && isBootstrappedAdmin();
+
+        allow create: if isVerifiedUser() &&
+          isValidId(tenantId) &&
+          isValidId(expenseId) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+          isValidExpense(incoming(), tenantId, expenseId) &&
+          incoming().createdAt == request.time &&
+          (isTenantAdmin(tenantId) || isTenantAccounts(tenantId));
+
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // 13. /tenants/{tenantId}/audit_logs/{logId} (Append-only immutable)
       match /audit_logs/{logId} {
         allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(logId) && isTenantStaff(tenantId);
         allow list: if isVerifiedUser() && isBootstrappedAdmin();

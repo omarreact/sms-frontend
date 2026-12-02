@@ -16,10 +16,13 @@ import {
   ChevronDown,
   ChevronUp,
   HelpCircle,
+  Megaphone,
 } from "lucide-react";
 import ERPShell from "../../components/Layout/ERPShell";
 import StatusBadge from "../../components/Common/StatusBadge";
 import PaymentCheckoutModal from "../../components/Finance/PaymentCheckoutModal";
+import ClassRoutineBoard from "../../components/Academics/ClassRoutineBoard";
+import NoticesAndLeaves from "../../components/Operations/NoticesAndLeaves";
 import {
   PrintableAdmitCard,
   PrintableTranscript,
@@ -47,8 +50,10 @@ const StudentDashboard = () => {
     tenantAttendanceSessions,
     tenantWaivers,
     tenantLedger,
+    tenantLeaveRequests = [],
     registerStudentCourse,
     dropStudentCourse,
+    toggleEnrollmentOptional,
   } = useERPStore();
   const { addToast } = useUI();
 
@@ -74,6 +79,7 @@ const StudentDashboard = () => {
       { id: "transcript", label: vocab.transcriptNavLabel, icon: GraduationCap, group: "academics" },
       { id: "admit", label: vocab.admitTitle, icon: ShieldCheck, group: "academics" },
       { id: "fees", label: "Fee Portal & Ledger", icon: Wallet, group: "finance" },
+      { id: "notices", label: "Notices & Leaves", icon: Megaphone, group: "operations" },
     ],
     [vocab]
   );
@@ -101,6 +107,8 @@ const StudentDashboard = () => {
       attendanceSessions: tenantAttendanceSessions,
       attendanceWaivers: tenantWaivers,
       ledgerEntries: tenantLedger,
+      attendanceThreshold: activeTenant.attendanceThreshold,
+      approvedLeaves: tenantLeaveRequests,
     });
   }, [
     student,
@@ -109,6 +117,8 @@ const StudentDashboard = () => {
     tenantAttendanceSessions,
     tenantWaivers,
     tenantLedger,
+    activeTenant.attendanceThreshold,
+    tenantLeaveRequests,
   ]);
 
   const transcript = useMemo(() => {
@@ -127,12 +137,15 @@ const StudentDashboard = () => {
         courseName: course.courseName,
         credits: course.credits,
         totalMarks: liveTotal,
+        status: enr.status,
+        isOptional: Boolean(enr.isOptional || course.isOptional),
       };
     });
 
     return computeTranscriptMetrics(
       [...past, ...currentTermRecords],
-      activeTenant.gradingScale
+      activeTenant.gradingScale,
+      { retakePolicy: activeTenant.retakePolicy }
     );
   }, [student, tenantPastGrades, myEnrollments, whatIfMarks, activeTenant]);
 
@@ -158,11 +171,28 @@ const StudentDashboard = () => {
     ...myEnrollments.map((m) => m.course.courseCode),
   ]);
 
-  const handleRequestWaiver = () => {
+  const handleRegisterCourse = async (course) => {
+    const res = await registerStudentCourse(student.id, course.id);
+    if (!res?.ok) {
+      addToast({
+        title: "Registration Blocked",
+        description: res?.errors?.[0] || `Unable to register ${course.courseCode}.`,
+        variant: "warning",
+      });
+      return;
+    }
     addToast({
-      title: "Attendance Waiver Guidance",
-      description:
-        "Submit medical certificate to Institution Admin → Faculty & Waivers to unblock <75% attendance courses.",
+      title: `${vocab.courseLabel} Registered`,
+      description: `${course.courseCode} added & tuition billed.`,
+      variant: "success",
+    });
+  };
+
+  const handleRequestWaiver = () => {
+    setActiveTab("notices");
+    addToast({
+      title: "Leave & Waiver Portal Opened",
+      description: `Submit your medical/official leave application below or request an Admin waiver to unblock <${gateStatus.attendanceThreshold}% attendance.`,
       variant: "info",
     });
   };
@@ -274,7 +304,9 @@ const StudentDashboard = () => {
                 </div>
                 <p
                   className={`text-2xl font-extrabold font-mono tabular-nums mt-2 ${
-                    avgAttendance < 75 ? "text-rose-700" : "text-slate-900"
+                    avgAttendance < gateStatus.attendanceThreshold
+                      ? "text-rose-700"
+                      : "text-slate-900"
                   }`}
                 >
                   {avgAttendance}%
@@ -314,7 +346,7 @@ const StudentDashboard = () => {
                       Active Term Course Standing ({myEnrollments.length})
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Real-time attendance percentage vs 75% exam eligibility
+                      Real-time attendance percentage vs {gateStatus.attendanceThreshold}% exam eligibility
                     </p>
                   </div>
                   <button
@@ -442,6 +474,9 @@ const StudentDashboard = () => {
                       <th className="px-4 py-2.5">{vocab.courseLabel} Title</th>
                       <th className="px-4 py-2.5 text-right">{vocab.creditUnitPlural}</th>
                       <th className="px-4 py-2.5">Instructor</th>
+                      {activeTenant.mode !== "University" && (
+                        <th className="px-4 py-2.5 text-center">4th / Optional</th>
+                      )}
                       <th className="px-4 py-2.5 text-right">Action</th>
                     </tr>
                   </thead>
@@ -460,6 +495,17 @@ const StudentDashboard = () => {
                         <td className="px-4 py-2.5 text-xs text-slate-600">
                           {faculty?.name || course.facultyName || "TBA"}
                         </td>
+                        {activeTenant.mode !== "University" && (
+                          <td className="px-4 py-2.5 text-center">
+                            <input
+                              type="checkbox"
+                              aria-label={`Mark ${course.courseCode} as optional 4th subject`}
+                              checked={Boolean(enr.isOptional || course.isOptional)}
+                              onChange={() => toggleEnrollmentOptional(enr.id)}
+                              className="accent-tenant cursor-pointer"
+                            />
+                          </td>
+                        )}
                         <td className="px-4 py-2.5 text-right">
                           <button
                             type="button"
@@ -485,13 +531,18 @@ const StudentDashboard = () => {
             </div>
 
             <div className="erp-card p-5 space-y-3">
-              <h3 className="text-base font-bold text-slate-900">
-                Available {vocab.coursePlural} to Add (Per-{vocab.creditUnitLabel} Fee:{" "}
-                <span className="font-mono tabular-nums text-tenant">
-                  {formatBDT(activeTenant.feeStructure.perCreditTuition)}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-slate-900">
+                  Available {vocab.coursePlural} to Add (Per-{vocab.creditUnitLabel} Fee:{" "}
+                  <span className="font-mono tabular-nums text-tenant">
+                    {formatBDT(activeTenant.feeStructure.perCreditTuition)}
+                  </span>
+                  )
+                </h3>
+                <span className="text-xs font-mono text-slate-500">
+                  Max Term Load: {activeTenant.maxCreditsPerTerm || 18} {vocab.creditUnitPlural}
                 </span>
-                )
-              </h3>
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left border border-slate-200 rounded-lg overflow-hidden">
                   <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
@@ -500,6 +551,7 @@ const StudentDashboard = () => {
                       <th className="px-4 py-2.5">Course Title</th>
                       <th className="px-4 py-2.5">Prerequisite</th>
                       <th className="px-4 py-2.5 text-right">Credits</th>
+                      <th className="px-4 py-2.5 text-center">Seats</th>
                       <th className="px-4 py-2.5">Schedule</th>
                       <th className="px-4 py-2.5 text-right">Action</th>
                     </tr>
@@ -510,6 +562,10 @@ const StudentDashboard = () => {
                         !course.prerequisite ||
                         course.prerequisite === "None" ||
                         completedCodes.has(course.prerequisite);
+                      const seatsUsed = tenantEnrollments.filter(
+                        (e) => e.courseId === course.id
+                      ).length;
+                      const seatsCap = Number(course.capacity || 45);
                       return (
                         <tr key={course.id}>
                           <td className="px-4 py-2.5 font-mono text-xs font-semibold text-tenant">
@@ -522,12 +578,15 @@ const StudentDashboard = () => {
                             {course.prerequisite || "None"}{" "}
                             {!hasPrereq && (
                               <span className="text-amber-700 font-sans">
-                                (Prereq recommended)
+                                (Prereq required)
                               </span>
                             )}
                           </td>
                           <td className="px-4 py-2.5 text-right font-mono tabular-nums">
                             {course.credits}
+                          </td>
+                          <td className="px-4 py-2.5 text-center font-mono text-xs tabular-nums">
+                            {seatsUsed}/{seatsCap}
                           </td>
                           <td className="px-4 py-2.5 text-xs text-slate-600">
                             {course.schedule}
@@ -535,18 +594,11 @@ const StudentDashboard = () => {
                           <td className="px-4 py-2.5 text-right">
                             <button
                               type="button"
-                              onClick={() => {
-                                registerStudentCourse(student.id, course.id);
-                                addToast({
-                                  title: "Course Registered",
-                                  description: `${course.courseCode} added & tuition billed.`,
-                                  variant: "success",
-                                });
-                              }}
+                              onClick={() => handleRegisterCourse(course)}
                               className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-md cursor-pointer"
                             >
                               <Plus className="w-3.5 h-3.5" />
-                              Add Course
+                              Add {vocab.courseLabel}
                             </button>
                           </td>
                         </tr>
@@ -561,65 +613,7 @@ const StudentDashboard = () => {
 
         {/* Weekly Class Routine */}
         {activeTab === "routine" && (
-          <div className="erp-card p-5 space-y-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                Weekly Class Routine (Sunday – Thursday Academic Week)
-              </h2>
-              <p className="text-xs text-slate-500">
-                Synchronized with your active course registrations
-              </p>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-              {["Sun", "Mon", "Tue", "Wed", "Thu"].map((day) => {
-                const dayCourses = myEnrollments.filter(({ course }) =>
-                  course.schedule?.includes(day)
-                );
-                return (
-                  <div
-                    key={day}
-                    className="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-2.5"
-                  >
-                    <h3 className="text-xs font-bold text-slate-900 pb-1.5 border-b border-slate-200">
-                      {day === "Sun"
-                        ? "Sunday"
-                        : day === "Mon"
-                        ? "Monday"
-                        : day === "Tue"
-                        ? "Tuesday"
-                        : day === "Wed"
-                        ? "Wednesday"
-                        : "Thursday"}
-                    </h3>
-                    {dayCourses.length === 0 ? (
-                      <p className="text-xs text-slate-400 py-4 text-center">
-                        No scheduled classes
-                      </p>
-                    ) : (
-                      dayCourses.map(({ course, faculty }) => (
-                        <div
-                          key={course.id}
-                          className="p-2.5 bg-white border border-slate-200 rounded-lg text-xs space-y-1 shadow-2xs"
-                        >
-                          <p className="font-mono font-bold text-tenant">
-                            {course.courseCode}
-                          </p>
-                          <p className="font-medium text-slate-900">
-                            {course.courseName}
-                          </p>
-                          <p className="text-slate-500">{course.schedule}</p>
-                          <p className="text-slate-500">
-                            Room {course.room} ·{" "}
-                            {faculty?.name || course.facultyName || "TBA"}
-                          </p>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          <ClassRoutineBoard filterStudentCoursesOnly />
         )}
 
         {/* Attendance Tracker */}
@@ -627,10 +621,10 @@ const StudentDashboard = () => {
           <div className="erp-card p-5 space-y-4">
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                Course Attendance Tracker (75% Exam Eligibility Rule)
+                Course Attendance Tracker ({gateStatus.attendanceThreshold}% Exam Eligibility Rule)
               </h2>
               <p className="text-xs text-slate-500">
-                Students below 75% require an Admin-approved Medical/Official Waiver
+                Students below {gateStatus.attendanceThreshold}% require an Admin-approved Medical/Official Waiver or Approved Leave
               </p>
             </div>
             <div className="space-y-3">
@@ -659,9 +653,11 @@ const StudentDashboard = () => {
                         label={
                           c.waiver
                             ? "Waived by Admin"
+                            : !c.hasRecordedSessions
+                            ? "No Classes Recorded"
                             : c.passed
-                            ? "Eligible (>=75%)"
-                            : "Shortage (<75%)"
+                            ? `Eligible (>=${gateStatus.attendanceThreshold}%)`
+                            : `Shortage (<${gateStatus.attendanceThreshold}%)`
                         }
                       />
                     </div>
@@ -860,12 +856,12 @@ const StudentDashboard = () => {
                   )}
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">
-                      Step 1: Course Attendance Threshold (&ge;75%)
+                      Step 1: Course Attendance Threshold (&ge;{gateStatus.attendanceThreshold}%)
                     </h3>
                     <p className="text-xs text-slate-700 mt-0.5">
                       {gateStatus.attendancePassed
-                        ? "All enrolled courses satisfy the 75% requirement or have an Admin waiver."
-                        : "One or more courses are below 75% attendance."}
+                        ? `All enrolled courses satisfy the ${gateStatus.attendanceThreshold}% requirement or have an Admin waiver.`
+                        : `One or more courses are below ${gateStatus.attendanceThreshold}% attendance or unrecorded.`}
                     </p>
                   </div>
                 </div>
@@ -1103,6 +1099,14 @@ const StudentDashboard = () => {
               </div>
             </div>
           </div>
+        )}
+
+        {activeTab === "notices" && (
+          <NoticesAndLeaves
+            canPublishNotice={false}
+            canReviewLeaves={false}
+            allowSubmitLeave
+          />
         )}
       </div>
 

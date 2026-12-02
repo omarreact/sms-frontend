@@ -8,15 +8,23 @@ import {
   AlertTriangle,
   CheckCheck,
   Save,
+  CalendarClock,
+  Award,
+  Megaphone,
+  Download,
+  Printer,
 } from "lucide-react";
 import ERPShell from "../../components/Layout/ERPShell";
 import StatusBadge from "../../components/Common/StatusBadge";
+import ClassRoutineBoard from "../../components/Academics/ClassRoutineBoard";
+import NoticesAndLeaves from "../../components/Operations/NoticesAndLeaves";
 import { useERPStore } from "../../contexts/ERPStoreContext";
 import { useUI } from "../../contexts/UIContext";
 import { getInitials } from "../../utils/i18n";
 import {
   calculateTotalMarks,
   getGradeForMarks,
+  computeTabulationSheet,
 } from "../../utils/academicEngine";
 import {
   ATTENDANCE_THRESHOLD,
@@ -27,6 +35,7 @@ import {
   PROGRAM_OUTCOMES,
   computeCourseCOAttainment,
 } from "../../utils/obeEngine";
+import { exportRowsToCsv } from "../../utils/institutionOperations";
 import { getPortalDomainVocabulary } from "../../utils/portalConfig";
 
 const TeacherDashboard = () => {
@@ -38,9 +47,11 @@ const TeacherDashboard = () => {
     tenantEnrollments,
     tenantAttendanceSessions,
     tenantWaivers,
+    tenantLeaveRequests = [],
     obeConfigs,
     markAttendance,
     updateStudentMarks,
+    setEnrollmentStatus,
     saveCourseMarksAudit,
     updateCoPoMatrix,
     updateAssessmentCoMap,
@@ -48,6 +59,13 @@ const TeacherDashboard = () => {
   const { addToast } = useUI();
 
   const [activeTab, setActiveTab] = useState("attendance");
+  const [markFormatMode, setMarkFormatMode] = useState(
+    activeTenant.mode === "University" ? "continuous" : "continuous"
+  );
+  const [tabulationDeptFilter, setTabulationDeptFilter] = useState("all");
+
+  const attendanceThreshold =
+    Number(activeTenant?.attendanceThreshold) || ATTENDANCE_THRESHOLD;
 
   const vocab = useMemo(
     () => getPortalDomainVocabulary(activeTenant),
@@ -74,6 +92,18 @@ const TeacherDashboard = () => {
         icon: FileSpreadsheet,
         group: "academics",
       },
+      {
+        id: "routine",
+        label: "Class Routine",
+        icon: CalendarClock,
+        group: "academics",
+      },
+      {
+        id: "tabulation",
+        label: "Tabulation & Merit",
+        icon: Award,
+        group: "academics",
+      },
     ];
     if (activeTenant.mode === "University") {
       base.push({
@@ -83,18 +113,30 @@ const TeacherDashboard = () => {
         group: "quality",
       });
     }
+    base.push({
+      id: "notices",
+      label: "Notices & Leaves",
+      icon: Megaphone,
+      group: "operations",
+    });
     return base;
   }, [activeTenant.mode, vocab]);
 
-  const markComponents = useMemo(
-    () => [
+  const markComponents = useMemo(() => {
+    if (markFormatMode === "cq_mcq" && activeTenant.mode !== "University") {
+      return [
+        { key: "cq", label: "CQ (Written)", max: 70, full: "CQ Written (70)" },
+        { key: "mcq", label: "MCQ", max: 30, full: "MCQ (30)" },
+        { key: "practical", label: "Practical", max: 25, full: "Practical (25)" },
+      ];
+    }
+    return [
       { key: "quiz", label: vocab.marksCol1.replace(/\s*\(\d+\)$/, ""), max: 10, full: vocab.marksCol1 },
       { key: "assignment", label: vocab.marksCol2.replace(/\s*\(\d+\)$/, ""), max: 10, full: vocab.marksCol2 },
       { key: "midterm", label: vocab.marksCol3.replace(/\s*\(\d+\)$/, ""), max: 30, full: vocab.marksCol3 },
       { key: "final", label: vocab.marksCol4.replace(/\s*\(\d+\)$/, ""), max: 50, full: vocab.marksCol4 },
-    ],
-    [vocab]
-  );
+    ];
+  }, [vocab, markFormatMode, activeTenant.mode]);
 
   useEffect(() => {
     if (activeTab === "obe" && activeTenant.mode !== "University") {
@@ -252,6 +294,46 @@ const TeacherDashboard = () => {
     updateCoPoMatrix(selectedCourse.id, co, poCode, nextWeight);
   };
 
+  const tabulationRows = useMemo(() => {
+    const students = tenantUsers.filter((u) => u.role === "student");
+    return computeTabulationSheet({
+      students,
+      enrollments: tenantEnrollments,
+      courses: tenantCourses,
+      scale: activeTenant.gradingScale,
+      departmentFilter: tabulationDeptFilter === "all" ? "" : tabulationDeptFilter,
+    });
+  }, [
+    tenantUsers,
+    tenantEnrollments,
+    tenantCourses,
+    activeTenant.gradingScale,
+    tabulationDeptFilter,
+  ]);
+
+  const handleExportTabulationCsv = () => {
+    const rows = tabulationRows.map((row) => ({
+      meritRank: row.meritRank ?? "Fail",
+      idNumber: row.idNumber,
+      name: row.name,
+      department: row.department,
+      totalMarksSum: row.totalMarksSum,
+      gpa: row.gpa.toFixed(2),
+      result: row.passed ? "Passed" : "Failed",
+    }));
+    const csv = exportRowsToCsv(
+      ["meritRank", "idNumber", "name", "department", "totalMarksSum", "gpa", "result"],
+      rows
+    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${activeTenant.shortCode.toLowerCase()}-tabulation.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <ERPShell navItems={teacherNav} activeTab={activeTab} onTabChange={setActiveTab}>
       <div className="space-y-6 animate-fade-up">
@@ -380,7 +462,7 @@ const TeacherDashboard = () => {
                 </h2>
                 <p className="text-xs text-slate-500">
                   {vocab.attendanceSubtitle} · {courseSessions.length} recorded
-                  session(s). Bars turn Amber/Rose below 75% exam threshold.
+                  session(s). Bars turn Amber/Rose below {attendanceThreshold}% exam threshold.
                 </p>
               </div>
 
@@ -477,17 +559,21 @@ const TeacherDashboard = () => {
                     enrolledRows.map(({ student }) => {
                       const stats = computeCourseAttendancePercent(
                         courseSessions,
-                        student.id
+                        student.id,
+                        tenantLeaveRequests,
+                        selectedCourse.id
                       );
                       const hasWaiver = tenantWaivers.some(
                         (w) =>
                           w.studentId === student.id &&
                           w.courseId === selectedCourse.id
                       );
-                      const belowThreshold = stats.percent < ATTENDANCE_THRESHOLD;
+                      const belowThreshold =
+                        !stats.hasRecordedSessions || stats.percent < attendanceThreshold;
                       const nearThreshold =
-                        stats.percent >= ATTENDANCE_THRESHOLD &&
-                        stats.percent < 80;
+                        stats.hasRecordedSessions &&
+                        stats.percent >= attendanceThreshold &&
+                        stats.percent < attendanceThreshold + 5;
                       const currentMark = draftAttendance[student.id] || "Present";
 
                       return (
@@ -523,6 +609,7 @@ const TeacherDashboard = () => {
                                 </span>
                                 <span className="text-slate-400">
                                   {stats.attended}/{stats.total}
+                                  {stats.excusedCount > 0 ? ` (${stats.excusedCount} excused)` : ""}
                                 </span>
                               </div>
                               <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
@@ -544,8 +631,10 @@ const TeacherDashboard = () => {
                           <td className="px-4 py-3">
                             {hasWaiver ? (
                               <StatusBadge status="Waived" label="Admin Waived" />
+                            ) : !stats.hasRecordedSessions ? (
+                              <StatusBadge status="No Classes Recorded" />
                             ) : belowThreshold ? (
-                              <StatusBadge status="Blocked" label="Shortage (<75%)" />
+                              <StatusBadge status="Blocked" label={`Shortage (<${attendanceThreshold}%)`} />
                             ) : nearThreshold ? (
                               <StatusBadge status="Warning" label="Probation Watch" />
                             ) : (
@@ -611,12 +700,40 @@ const TeacherDashboard = () => {
                       : "NCTB 5.00 Scale"}
                   </p>
                 </div>
-                {invalidCell && (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 px-3 py-1 rounded-full">
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                    {invalidCell}
-                  </span>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeTenant.mode !== "University" && (
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setMarkFormatMode("continuous")}
+                        className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${
+                          markFormatMode === "continuous"
+                            ? "bg-white text-slate-900 shadow-2xs"
+                            : "text-slate-600"
+                        }`}
+                      >
+                        Term (CA/Mid/Final)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMarkFormatMode("cq_mcq")}
+                        className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${
+                          markFormatMode === "cq_mcq"
+                            ? "bg-white text-slate-900 shadow-2xs"
+                            : "text-slate-600"
+                        }`}
+                      >
+                        Board (CQ/MCQ/Prac)
+                      </button>
+                    </div>
+                  )}
+                  {invalidCell && (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 px-3 py-1 rounded-full">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      {invalidCell}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="overflow-x-auto">
@@ -629,6 +746,7 @@ const TeacherDashboard = () => {
                           {comp.full}
                         </th>
                       ))}
+                      <th className="px-3 py-2.5 text-center">Status</th>
                       <th className="px-3 py-2.5 text-right">Total (100)</th>
                       <th className="px-3 py-2.5 text-center">Grade</th>
                       <th className="px-3 py-2.5 text-right">GP</th>
@@ -636,6 +754,8 @@ const TeacherDashboard = () => {
                   </thead>
                   <tbody className="divide-y divide-slate-200">
                     {enrolledRows.map(({ enr, student }, rowIdx) => {
+                      const specialStatus =
+                        enr.status === "W" || enr.status === "I" ? enr.status : null;
                       const total = calculateTotalMarks(enr.marks);
                       const grade = getGradeForMarks(
                         total,
@@ -661,6 +781,7 @@ const TeacherDashboard = () => {
                                 type="number"
                                 min="0"
                                 max={comp.max}
+                                disabled={Boolean(specialStatus)}
                                 value={enr.marks?.[comp.key] ?? 0}
                                 onKeyDown={(e) =>
                                   handleCellKeyDown(e, rowIdx, colIdx)
@@ -677,25 +798,54 @@ const TeacherDashboard = () => {
                                     0,
                                     Math.min(comp.max, raw)
                                   );
-                                  updateStudentMarks(enr.id, {
-                                    [comp.key]: val,
-                                  });
+                                  const payload =
+                                    markFormatMode === "cq_mcq" &&
+                                    activeTenant.mode !== "University"
+                                      ? {
+                                          markFormat: "cq_mcq",
+                                          cq: enr.marks?.cq ?? 0,
+                                          mcq: enr.marks?.mcq ?? 0,
+                                          practical: enr.marks?.practical ?? 0,
+                                          [comp.key]: val,
+                                        }
+                                      : { [comp.key]: val };
+                                  updateStudentMarks(enr.id, payload);
                                 }}
-                                className="w-16 px-2 py-1.5 text-center font-mono text-xs tabular-nums border border-slate-300 rounded-md ring-tenant bg-white"
+                                className="w-16 px-2 py-1.5 text-center font-mono text-xs tabular-nums border border-slate-300 rounded-md ring-tenant bg-white disabled:bg-slate-100 disabled:text-slate-400"
                               />
                             </td>
                           ))}
+                          <td className="px-2 py-2 text-center">
+                            <select
+                              aria-label={`Enrollment status for ${student.name}`}
+                              value={enr.status || "Enrolled"}
+                              onChange={(e) =>
+                                setEnrollmentStatus(enr.id, e.target.value)
+                              }
+                              className="px-2 py-1 text-xs font-mono border border-slate-300 rounded-md bg-white ring-tenant"
+                            >
+                              <option value="Enrolled">Graded</option>
+                              <option value="W">W (Withdrawn)</option>
+                              <option value="I">I (Incomplete)</option>
+                            </select>
+                          </td>
                           <td className="px-3 py-2.5 text-right font-mono font-bold tabular-nums text-slate-900">
-                            {total}
+                            {specialStatus ? "—" : total}
                           </td>
                           <td className="px-3 py-2.5 text-center">
                             <StatusBadge
-                              status={grade.letter === "F" ? "Blocked" : "Cleared"}
-                              label={grade.letter}
+                              status={
+                                specialStatus
+                                  ? specialStatus
+                                  : grade.letter === "F"
+                                  ? "Blocked"
+                                  : "Cleared"
+                              }
+                              label={specialStatus || grade.letter}
                             />
                           </td>
                           <td className="px-3 py-2.5 text-right font-mono tabular-nums font-semibold text-slate-800">
-                            {grade.point.toFixed(2)}
+                            {specialStatus ? "—" : grade.point.toFixed(2)}
                           </td>
                         </tr>
                       );
@@ -906,6 +1056,105 @@ const TeacherDashboard = () => {
               </div>
             </div>
           </div>
+        )}
+        {activeTab === "routine" && <ClassRoutineBoard />}
+
+        {activeTab === "tabulation" && (
+          <div className="space-y-4">
+            <div className="erp-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Award className="w-4 h-4 text-tenant" />
+                  Tabulation Sheet &amp; Merit Ranking — {activeTenant.activeTerm}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {activeTenant.mode === "University" ? "UGC 4.00 Scale" : "NCTB 5.00 Scale"} · Live grade computation
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 no-print">
+                <select
+                  aria-label="Filter tabulation by department"
+                  value={tabulationDeptFilter}
+                  onChange={(e) => setTabulationDeptFilter(e.target.value)}
+                  className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white ring-tenant"
+                >
+                  <option value="all">All {vocab.unitPlural}</option>
+                  {(activeTenant.departments || []).map((dept) => (
+                    <option key={dept} value={dept}>
+                      {dept}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleExportTabulationCsv}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print
+                </button>
+              </div>
+            </div>
+
+            <div className="erp-card overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                    <tr>
+                      <th className="px-4 py-2.5">Merit</th>
+                      <th className="px-4 py-2.5">Student</th>
+                      <th className="px-4 py-2.5">{vocab.unitLabel}</th>
+                      <th className="px-4 py-2.5 text-right">Total Marks</th>
+                      <th className="px-4 py-2.5 text-right">{vocab.termMetricLabel}</th>
+                      <th className="px-4 py-2.5">Result</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {tabulationRows.map((row) => (
+                      <tr key={row.studentId} className="hover:bg-slate-50">
+                        <td className="px-4 py-2.5 font-mono text-xs font-bold text-tenant tabular-nums">
+                          {row.meritRank ? `#${row.meritRank}` : "—"}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-medium text-slate-900">{row.name}</div>
+                          <div className="font-mono text-xs text-slate-500">{row.idNumber}</div>
+                        </td>
+                        <td className="px-4 py-2.5 text-xs text-slate-700">{row.department}</td>
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold">
+                          {row.totalMarksSum}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums font-bold">
+                          {row.gpa.toFixed(2)}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <StatusBadge
+                            status={row.passed ? "Cleared" : "Blocked"}
+                            label={row.passed ? "Passed" : "Failed"}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === "notices" && (
+          <NoticesAndLeaves
+            canPublishNotice={false}
+            canReviewLeaves={false}
+            allowSubmitLeave
+          />
         )}
       </div>
     </ERPShell>

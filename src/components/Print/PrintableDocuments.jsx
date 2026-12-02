@@ -130,16 +130,28 @@ export const PrintableAdmitCard = ({
         {/* Bilingual Institution Header */}
         <div className="relative z-10 flex flex-wrap items-start justify-between gap-4 border-b-2 border-slate-800 pb-4">
           <div className="flex items-start gap-3">
-            <div className="w-12 h-12 rounded-lg bg-tenant text-white flex items-center justify-center font-extrabold text-sm shrink-0">
-              {tenant.shortCode}
-            </div>
+            {tenant.logoDataUrl ? (
+              <img
+                src={tenant.logoDataUrl}
+                alt={tenant.shortCode}
+                className="w-12 h-12 rounded-lg object-contain border border-slate-300 bg-white p-0.5 shrink-0"
+              />
+            ) : (
+              <div className="w-12 h-12 rounded-lg bg-tenant text-white flex items-center justify-center font-extrabold text-sm shrink-0">
+                {tenant.shortCode}
+              </div>
+            )}
             <div>
               <p className="text-[11px] font-semibold text-tenant uppercase tracking-wide">
                 {tenant.regulatoryBody}
+                {tenant.eiin ? ` · EIIN: ${tenant.eiin}` : ""}
               </p>
               <h2 className="text-xl font-extrabold text-slate-900 mt-0.5">
                 {tenant.name}
               </h2>
+              {tenant.bengaliName && (
+                <p className="text-xs font-bn text-slate-700">{tenant.bengaliName}</p>
+              )}
               <p className="text-xs text-slate-600">{tenant.campusAddress}</p>
             </div>
           </div>
@@ -297,16 +309,28 @@ export const PrintableTranscript = ({
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-slate-800 pb-4">
           <div className="flex items-start gap-3">
-            <div className="w-11 h-11 rounded-lg bg-tenant text-white flex items-center justify-center font-extrabold text-sm shrink-0">
-              {tenant.shortCode}
-            </div>
+            {tenant.logoDataUrl ? (
+              <img
+                src={tenant.logoDataUrl}
+                alt={tenant.shortCode}
+                className="w-11 h-11 rounded-lg object-contain border border-slate-300 bg-white p-0.5 shrink-0"
+              />
+            ) : (
+              <div className="w-11 h-11 rounded-lg bg-tenant text-white flex items-center justify-center font-extrabold text-sm shrink-0">
+                {tenant.shortCode}
+              </div>
+            )}
             <div>
               <p className="text-[11px] font-semibold text-tenant uppercase">
                 {tenant.regulatoryBody}
+                {tenant.eiin ? ` · EIIN: ${tenant.eiin}` : ""}
               </p>
               <h2 className="text-xl font-extrabold text-slate-900 mt-0.5">
                 {tenant.name}
               </h2>
+              {tenant.bengaliName && (
+                <p className="text-xs font-bn text-slate-700">{tenant.bengaliName}</p>
+              )}
               <p className="text-xs text-slate-600">{tenant.campusAddress}</p>
             </div>
           </div>
@@ -446,6 +470,17 @@ export const PrintableTranscript = ({
             Cumulative {vocab.metricLabel}: {transcript.cgpa.toFixed(2)}
           </div>
         </div>
+
+        <div className="flex flex-wrap items-end justify-between gap-4 pt-8 text-xs text-slate-700">
+          {tenant.mode !== "University" && (
+            <p className="border-t border-slate-500 pt-1.5 w-44 text-center">
+              Guardian / Parent Signature
+            </p>
+          )}
+          <p className="border-t border-slate-500 pt-1.5 w-48 text-center">
+            {tenant.mode === "University" ? "Registrar / Controller" : "Head Teacher / Principal"}
+          </p>
+        </div>
       </div>
     </PrintModalShell>
   );
@@ -470,12 +505,23 @@ const ReceiptSlip = ({
 
     <div className="flex items-start justify-between border-b border-slate-300 pb-3">
       <div className="flex items-start gap-2.5">
-        <div className="w-9 h-9 rounded bg-tenant text-white flex items-center justify-center font-bold text-xs shrink-0">
-          {tenant.shortCode}
-        </div>
+        {tenant.logoDataUrl ? (
+          <img
+            src={tenant.logoDataUrl}
+            alt={tenant.shortCode}
+            className="w-9 h-9 rounded object-contain border border-slate-200 bg-white p-0.5 shrink-0"
+          />
+        ) : (
+          <div className="w-9 h-9 rounded bg-tenant text-white flex items-center justify-center font-bold text-xs shrink-0">
+            {tenant.shortCode}
+          </div>
+        )}
         <div>
           <h2 className="text-base font-bold text-slate-900">{tenant.name}</h2>
-          <p className="text-[11px] text-slate-600">{tenant.campusAddress}</p>
+          <p className="text-[11px] text-slate-600">
+            {tenant.campusAddress}
+            {tenant.eiin ? ` · EIIN ${tenant.eiin}` : ""}
+          </p>
         </div>
       </div>
       <div className="text-right">

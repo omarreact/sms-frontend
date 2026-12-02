@@ -41,6 +41,14 @@ const STATUS_CONFIG = {
     badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
     dot: "bg-emerald-500",
   },
+  Approved: {
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
+  Recorded: {
+    badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dot: "bg-emerald-500",
+  },
 
   Warning: {
     badge: "bg-amber-50 text-amber-700 border-amber-200",
@@ -62,6 +70,10 @@ const STATUS_CONFIG = {
     badge: "bg-amber-50 text-amber-700 border-amber-200",
     dot: "bg-amber-500",
   },
+  I: {
+    badge: "bg-amber-50 text-amber-700 border-amber-200",
+    dot: "bg-amber-500",
+  },
 
   Blocked: {
     badge: "bg-rose-50 text-rose-700 border-rose-200",
@@ -76,6 +88,10 @@ const STATUS_CONFIG = {
     dot: "bg-rose-500",
   },
   Suspended: {
+    badge: "bg-rose-50 text-rose-700 border-rose-200",
+    dot: "bg-rose-500",
+  },
+  Rejected: {
     badge: "bg-rose-50 text-rose-700 border-rose-200",
     dot: "bg-rose-500",
   },
@@ -121,6 +137,18 @@ const STATUS_CONFIG = {
     dot: "bg-slate-500",
   },
   Unmapped: {
+    badge: "bg-slate-100 text-slate-600 border-slate-200",
+    dot: "bg-slate-400",
+  },
+  W: {
+    badge: "bg-slate-100 text-slate-700 border-slate-200",
+    dot: "bg-slate-500",
+  },
+  "No Classes Recorded": {
+    badge: "bg-slate-100 text-slate-600 border-slate-200",
+    dot: "bg-slate-400",
+  },
+  Unrecorded: {
     badge: "bg-slate-100 text-slate-600 border-slate-200",
     dot: "bg-slate-400",
   },

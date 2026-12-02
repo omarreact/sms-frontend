@@ -12,6 +12,12 @@ import {
   CheckCircle2,
   Clock,
   ChevronRight,
+  CalendarClock,
+  Award,
+  Megaphone,
+  Settings,
+  Download,
+  Printer,
 } from "lucide-react";
 import {
   BarChart,
@@ -24,8 +30,11 @@ import {
 } from "recharts";
 import ERPShell from "../../components/Layout/ERPShell";
 import AdmissionPipeline from "../../components/Admin/AdmissionPipeline";
+import InstitutionSettings from "../../components/Admin/InstitutionSettings";
 import AllCourse from "../../components/AllCourse/AllCourse";
 import AssignCourse from "../../components/AllCourse/AssignCourse";
+import ClassRoutineBoard from "../../components/Academics/ClassRoutineBoard";
+import NoticesAndLeaves from "../../components/Operations/NoticesAndLeaves";
 import UserList from "../../components/Users/UserList";
 import StatusBadge from "../../components/Common/StatusBadge";
 import { useERPStore } from "../../contexts/ERPStoreContext";
@@ -33,8 +42,21 @@ import {
   ATTENDANCE_THRESHOLD,
   computeCourseAttendancePercent,
 } from "../../utils/examGatekeeper";
+import { computeTabulationSheet } from "../../utils/academicEngine";
 import { formatBDT } from "../../utils/accountingEngine";
+import { exportRowsToCsv } from "../../utils/institutionOperations";
 import { getPortalDomainVocabulary } from "../../utils/portalConfig";
+
+const downloadCsv = (filename, headers, rows) => {
+  const csv = exportRowsToCsv(headers, rows);
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+};
 
 const AdminDashboard = () => {
   const {
@@ -46,10 +68,15 @@ const AdminDashboard = () => {
     tenantWaivers,
     tenantAdmissions,
     tenantLedger,
+    tenantLeaveRequests = [],
     tenantAuditLogs = [],
   } = useERPStore();
 
   const [activeTab, setActiveTab] = useState("overview");
+  const [tabulationDeptFilter, setTabulationDeptFilter] = useState("all");
+
+  const attendanceThreshold =
+    Number(activeTenant?.attendanceThreshold) || ATTENDANCE_THRESHOLD;
 
   const vocab = useMemo(
     () => getPortalDomainVocabulary(activeTenant),
@@ -61,8 +88,12 @@ const AdminDashboard = () => {
       { id: "overview", label: "Executive Overview", icon: LayoutDashboard, group: "overview" },
       { id: "courses", label: vocab.curriculumNavLabel, icon: BookOpen, group: "academics" },
       { id: "assign", label: vocab.facultyNavLabel, icon: UserCheck, group: "academics" },
+      { id: "routine", label: "Class Routine", icon: CalendarClock, group: "academics" },
+      { id: "tabulation", label: "Tabulation & Merit", icon: Award, group: "academics" },
       { id: "admissions", label: "Admission Pipeline", icon: UserPlus, group: "admissions" },
       { id: "users", label: vocab.peopleNavLabel, icon: Users, group: "admissions" },
+      { id: "notices", label: "Notices & Leaves", icon: Megaphone, group: "operations" },
+      { id: "settings", label: "Institution Settings", icon: Settings, group: "operations" },
     ],
     [vocab]
   );
@@ -81,11 +112,16 @@ const AdminDashboard = () => {
       const sessions = tenantAttendanceSessions.filter(
         (s) => s.courseId === course.id
       );
-      const att = computeCourseAttendancePercent(sessions, enr.studentId);
+      const att = computeCourseAttendancePercent(
+        sessions,
+        enr.studentId,
+        tenantLeaveRequests,
+        course.id
+      );
       const waived = tenantWaivers.some(
         (w) => w.studentId === enr.studentId && w.courseId === course.id
       );
-      if (att.percent < ATTENDANCE_THRESHOLD && !waived) shortageCount += 1;
+      if (att.percent < attendanceThreshold && !waived) shortageCount += 1;
     });
 
     const totalDebits = tenantLedger
@@ -111,11 +147,13 @@ const AdminDashboard = () => {
     tenantEnrollments,
     tenantAttendanceSessions,
     tenantWaivers,
+    tenantLeaveRequests,
+    attendanceThreshold,
     tenantLedger,
   ]);
 
   const deptChartData = useMemo(() => {
-    return activeTenant.departments.map((dept) => ({
+    return (activeTenant.departments || []).map((dept) => ({
       department: dept,
       Students: tenantUsers.filter(
         (u) => u.role === "student" && u.department === dept
@@ -124,18 +162,63 @@ const AdminDashboard = () => {
     }));
   }, [activeTenant, tenantUsers, tenantCourses]);
 
+  const tabulationRows = useMemo(() => {
+    const students = tenantUsers.filter((u) => u.role === "student");
+    return computeTabulationSheet({
+      students,
+      enrollments: tenantEnrollments,
+      courses: tenantCourses,
+      scale: activeTenant.gradingScale,
+      departmentFilter: tabulationDeptFilter === "all" ? "" : tabulationDeptFilter,
+    });
+  }, [
+    tenantUsers,
+    tenantEnrollments,
+    tenantCourses,
+    activeTenant.gradingScale,
+    tabulationDeptFilter,
+  ]);
+
+  const handleExportOverviewCsv = () => {
+    downloadCsv(
+      `${activeTenant.shortCode.toLowerCase()}-department-summary.csv`,
+      ["department", "Students", "Courses"],
+      deptChartData
+    );
+  };
+
+  const handleExportTabulationCsv = () => {
+    const rows = tabulationRows.map((row) => ({
+      meritRank: row.meritRank ?? "Fail",
+      idNumber: row.idNumber,
+      name: row.name,
+      department: row.department,
+      subjectsCount: row.subjects.length,
+      totalMarksSum: row.totalMarksSum,
+      gpa: row.gpa.toFixed(2),
+      result: row.passed ? "Passed" : "Failed",
+    }));
+    downloadCsv(
+      `${activeTenant.shortCode.toLowerCase()}-tabulation-merit.csv`,
+      ["meritRank", "idNumber", "name", "department", "subjectsCount", "totalMarksSum", "gpa", "result"],
+      rows
+    );
+  };
+
   const primaryHex =
-    activeTenant.id === "gmhs"
+    activeTenant.accentHex ||
+    (activeTenant.id === "gmhs"
       ? "#0284c7"
       : activeTenant.id === "umsc"
       ? "#4338ca"
-      : "#0f766e";
+      : "#0f766e");
   const secondaryHex =
-    activeTenant.id === "gmhs"
+    activeTenant.borderSoft ||
+    (activeTenant.id === "gmhs"
       ? "#38bdf8"
       : activeTenant.id === "umsc"
       ? "#818cf8"
-      : "#5eead4";
+      : "#5eead4");
 
   return (
     <ERPShell navItems={adminNav} activeTab={activeTab} onTabChange={setActiveTab}>
@@ -152,7 +235,15 @@ const AdminDashboard = () => {
                 {activeTenant.activeTerm}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportOverviewCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export CSV
+              </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("admissions")}
@@ -230,7 +321,7 @@ const AdminDashboard = () => {
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-500">
-                  &lt;75% Exam Gate Blocks
+                  &lt;{attendanceThreshold}% Exam Gate Blocks
                 </span>
                 <div
                   className={`p-1.5 rounded-lg ${
@@ -491,7 +582,131 @@ const AdminDashboard = () => {
       {activeTab === "admissions" && <AdmissionPipeline />}
       {activeTab === "courses" && <AllCourse />}
       {activeTab === "assign" && <AssignCourse />}
+      {activeTab === "routine" && <ClassRoutineBoard canEdit />}
+      {activeTab === "tabulation" && (
+        <div className="space-y-5 animate-fade-up">
+          <div className="erp-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Award className="w-4 h-4 text-tenant" />
+                Official Tabulation Sheet &amp; Merit List — {activeTenant.activeTerm}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {activeTenant.mode === "University" ? "UGC 4.00 GPA" : "NCTB 5.00 GPA"} · Sorted by merit rank and aggregate marks
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 no-print">
+              <select
+                aria-label={`Filter tabulation by ${vocab.unitLabel}`}
+                value={tabulationDeptFilter}
+                onChange={(e) => setTabulationDeptFilter(e.target.value)}
+                className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white ring-tenant"
+              >
+                <option value="all">All {vocab.unitPlural}</option>
+                {(activeTenant.departments || []).map((dept) => (
+                  <option key={dept} value={dept}>
+                    {dept}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleExportTabulationCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-lg cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print Sheet
+              </button>
+            </div>
+          </div>
+
+          <div className="erp-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                  <tr>
+                    <th className="px-4 py-2.5">Merit</th>
+                    <th className="px-4 py-2.5">Student</th>
+                    <th className="px-4 py-2.5">{vocab.unitLabel}</th>
+                    <th className="px-4 py-2.5">Subject Grades</th>
+                    <th className="px-4 py-2.5 text-right">Total Marks</th>
+                    <th className="px-4 py-2.5 text-right">{vocab.termMetricLabel}</th>
+                    <th className="px-4 py-2.5">Result</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {tabulationRows.length === 0 ? (
+                    <tr>
+                      <td colSpan="7" className="px-4 py-8 text-center text-xs text-slate-500">
+                        No student grade records found for this filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    tabulationRows.map((row) => (
+                      <tr key={row.studentId} className="hover:bg-slate-50">
+                        <td className="px-4 py-2.5 font-mono text-xs font-bold text-tenant tabular-nums">
+                          {row.meritRank ? `#${row.meritRank}` : "—"}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-medium text-slate-900">{row.name}</div>
+                          <div className="font-mono text-xs text-slate-500 tabular-nums">
+                            {row.idNumber}
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 text-xs text-slate-700">
+                          {row.department}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="flex flex-wrap gap-1">
+                            {row.subjects.map((sub) => (
+                              <span
+                                key={sub.id}
+                                className={`px-1.5 py-0.5 text-[11px] font-mono rounded border ${
+                                  sub.isFailed
+                                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                                    : "bg-slate-50 text-slate-700 border-slate-200"
+                                }`}
+                              >
+                                {sub.courseCode}: {sub.letterGrade}
+                                {sub.isOptional ? " (4th)" : ""}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold">
+                          {row.totalMarksSum}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums font-bold text-slate-900">
+                          {row.gpa.toFixed(2)}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <StatusBadge
+                            status={row.passed ? "Cleared" : "Blocked"}
+                            label={row.passed ? "Passed" : "Failed"}
+                          />
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
       {activeTab === "users" && <UserList />}
+      {activeTab === "notices" && (
+        <NoticesAndLeaves canPublishNotice canReviewLeaves allowSubmitLeave={false} />
+      )}
+      {activeTab === "settings" && <InstitutionSettings />}
     </ERPShell>
   );
 };

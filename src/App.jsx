@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
 import ErrorBoundary from "./components/Common/ErrorBoundary";
 import ToastContainer from "./components/Common/ToastContainer";
 import ConfirmModal from "./components/Common/ConfirmModal";
@@ -14,7 +14,7 @@ import TeacherDashboard from "./dashboard/Teacher/TeacherDashboard";
 import StudentDashboard from "./dashboard/Student/StudentDashboard";
 import AccountsDashboard from "./dashboard/Accounts/AccountsDashboard";
 import IQACDashboard from "./dashboard/IQAC/IQACDashboard";
-import { getPortalBySlug } from "./utils/portalConfig";
+import { getPortalBySlug, getPortalByTenantId } from "./utils/portalConfig";
 
 const ScrollToTop = () => {
   const { pathname } = useLocation();
@@ -47,22 +47,35 @@ const ActivePortalRouter = () => {
   }
 };
 
-const PortalWorkspaceRoute = ({ portalSlug }) => {
-  const portal = getPortalBySlug(portalSlug);
+const PortalWorkspaceRoute = ({ portalSlug = null }) => {
+  const { tenantId: paramTenantId } = useParams();
   const { sandboxMode, currentUser } = useAuth();
-  const { state, switchTenant } = useERPStore();
+  const { state, activeTenant, allTenants, switchTenant } = useERPStore();
   const [authView, setAuthView] = useState("login");
 
-  useEffect(() => {
-    if (portal && state.activeTenantId !== portal.tenantId) {
-      switchTenant(portal.tenantId);
-    }
-  }, [portal, state.activeTenantId, switchTenant]);
+  const resolvedPortal = paramTenantId
+    ? getPortalByTenantId(paramTenantId, allTenants)
+    : getPortalBySlug(portalSlug);
 
-  const activeTenantId = portal?.tenantId || state.activeTenantId || "dmu";
+  useEffect(() => {
+    if (resolvedPortal && state.activeTenantId !== resolvedPortal.tenantId) {
+      switchTenant(resolvedPortal.tenantId);
+    }
+  }, [resolvedPortal, state.activeTenantId, switchTenant]);
+
+  const activeTenantId = resolvedPortal?.tenantId || state.activeTenantId || "dmu";
+  const themeStyle = activeTenant?.accentHex
+    ? {
+        "--tenant-primary": activeTenant.accentHex,
+        "--tenant-primary-hover": activeTenant.accentHoverHex || activeTenant.accentHex,
+        "--tenant-tint": activeTenant.tintBg || "#f0fdfa",
+        "--tenant-border": activeTenant.borderSoft || "#99f6e4",
+        "--tenant-text": activeTenant.accentHex,
+      }
+    : undefined;
 
   return (
-    <div data-tenant={activeTenantId} className="min-h-screen">
+    <div data-tenant={activeTenantId} style={themeStyle} className="min-h-screen">
       {!sandboxMode && !currentUser ? (
         authView === "register" ? (
           <Register
@@ -100,6 +113,10 @@ const App = () => {
                 <Route
                   path="/college"
                   element={<PortalWorkspaceRoute portalSlug="college" />}
+                />
+                <Route
+                  path="/portal/:tenantId"
+                  element={<PortalWorkspaceRoute />}
                 />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>

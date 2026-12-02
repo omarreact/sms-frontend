@@ -47,7 +47,7 @@ const AdmissionPipeline = () => {
   const [newApp, setNewApp] = useState({
     applicantName: "",
     email: "",
-    phone: "017",
+    phone: "",
     department: activeTenant.departments[0] || "CSE",
     sscGpa: 5.0,
     hscGpa: activeTenant.mode === "University" ? 5.0 : null,
@@ -98,7 +98,7 @@ const AdmissionPipeline = () => {
     setNewApp({
       applicantName: "",
       email: "",
-      phone: "017",
+      phone: "",
       department: activeTenant.departments[0] || "CSE",
       sscGpa: 5.0,
       hscGpa: activeTenant.mode === "University" ? 5.0 : null,
@@ -659,6 +659,8 @@ const AdmissionPipeline = () => {
                     onChange={(e) =>
                       setNewApp({ ...newApp, phone: e.target.value })
                     }
+                    placeholder="017XXXXXXXX"
+                    maxLength={11}
                     className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg ring-tenant"
                     required
                   />

@@ -25,6 +25,9 @@ import {
   sanitizeMarks,
   sanitizeUserProfilePayload,
   sanitizeCoursePayload,
+  sanitizeNoticePayload,
+  sanitizeLeaveRequestPayload,
+  sanitizeExpensePayload,
   clampString,
 } from "../utils/tenantScope";
 import { OperationType, handleFirestoreError } from "./firebaseError";
@@ -64,6 +67,7 @@ export const ensureUserMembershipInTenant = async (
     const isBootstrapped =
       firebaseUser.email === "farukkhanone@gmail.com" && firebaseUser.emailVerified;
     const assignedRole = isBootstrapped ? role || "admin" : "student";
+    const assignedStatus = isBootstrapped ? "Active" : "Pending";
     const resolvedName = clampString(
       name || firebaseUser.displayName || firebaseUser.email?.split("@")[0] || "ERP User",
       120
@@ -98,7 +102,7 @@ export const ensureUserMembershipInTenant = async (
               ? "Class 10 · Morning · Section A"
               : "HSC 1st Year (Class XI)"
             : undefined,
-        status: "Active",
+        status: assignedStatus,
         scholarshipPercent: 0,
       },
       safeTenant
@@ -114,7 +118,7 @@ export const ensureUserMembershipInTenant = async (
       uid,
       tenantId: safeTenant,
       email: clampString(firebaseUser.email || "", 160),
-      phone: clampString(phone || "01700000000", 32),
+      phone: clampString(phone || "", 32),
       updatedAt: serverTimestamp(),
     };
     await setDoc(doc(db, contactPath), contactPayload);
@@ -333,6 +337,46 @@ export const seedTenantToFirestore = async (tenantId, firebaseUser) => {
           documentsVerified: Boolean(a.documentsVerified),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
+        },
+      });
+    });
+
+  (seed.notices || [])
+    .filter((n) => n.tenantId === safeTenant)
+    .forEach((n) => {
+      const sanitized = sanitizeNoticePayload(n, safeTenant);
+      ops.push({
+        ref: doc(db, getTenantRecordPath(safeTenant, "notices", n.id)),
+        data: {
+          ...sanitized,
+          createdAt: serverTimestamp(),
+        },
+      });
+    });
+
+  (seed.leaveRequests || [])
+    .filter((l) => l.tenantId === safeTenant)
+    .forEach((l) => {
+      const sanitized = sanitizeLeaveRequestPayload(l, safeTenant);
+      ops.push({
+        ref: doc(db, getTenantRecordPath(safeTenant, "leaveRequests", l.id)),
+        data: {
+          ...sanitized,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    });
+
+  (seed.expenses || [])
+    .filter((ex) => ex.tenantId === safeTenant)
+    .forEach((ex) => {
+      const sanitized = sanitizeExpensePayload(ex, safeTenant);
+      ops.push({
+        ref: doc(db, getTenantRecordPath(safeTenant, "expenses", ex.id)),
+        data: {
+          ...sanitized,
+          createdAt: serverTimestamp(),
         },
       });
     });

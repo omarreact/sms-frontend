@@ -37,12 +37,16 @@ export const TRANSLATIONS = {
       registration: "Course Add / Drop",
       routine: "Class Routine",
       transcript: "Academic Transcript",
+      tabulation: "Tabulation & Merit",
       admit: "Exam Admit Card",
       fees: "Fee Portal & Ledger",
       summary: "Financial Overview",
       invoices: "Invoices & Waivers",
       reconcile: "Payment Reconciliation",
+      cashbook: "Cashbook & Expenses",
       structures: "Fee Structures",
+      notices: "Notices & Leaves",
+      settings: "Institution Settings",
       audit: "Audit Logs",
       po_summary: "IQAC Attainment Analytics",
       heatmap: "CO-PO Heatmap",
@@ -101,12 +105,16 @@ export const TRANSLATIONS = {
       registration: "কোর্স সংযোজন / বাতিল",
       routine: "ক্লাস রুটিন",
       transcript: "একাডেমিক ট্রান্সক্রিপ্ট",
+      tabulation: "ট্যাবুলেশন ও মেধাক্রম",
       admit: "পরীক্ষার প্রবেশপত্র",
       fees: "ফি পোর্টাল ও লেজার",
       summary: "আর্থিক সারসংক্ষেপ",
       invoices: "ইনভয়েস ও মওকুফ",
       reconcile: "পেমেন্ট সমন্বয়",
+      cashbook: "ক্যাশবুক ও ব্যয়",
       structures: "ফি কাঠামো",
+      notices: "নোটিশ ও ছুটির আবেদন",
+      settings: "প্রতিষ্ঠান সেটিংস",
       audit: "অডিট লগ",
       po_summary: "আইকিউএসি ফলাফল বিশ্লেষণ",
       heatmap: "সিও-পিও হিটম্যাপ",
@@ -233,10 +241,20 @@ export const numberToWordsBDT = (amount) => {
 };
 
 export const getInitials = (name = "") => {
-  const cleaned = String(name)
+  const withoutHonorific = String(name)
     .replace(/^(Dr\.|Prof\.|Md\.|Mst\.|Mr\.|Ms\.)\s+/i, "")
     .trim();
-  const words = cleaned.split(/\s+/).filter(Boolean);
+  const withoutParens = withoutHonorific.replace(/\([^)]*\)/g, " ").trim();
+  const extractWords = (str) =>
+    str
+      .split(/[\s/]+/)
+      .map((token) => token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""))
+      .filter((token) => /^[\p{L}\p{N}]/u.test(token));
+
+  let words = extractWords(withoutParens);
+  if (words.length === 0) {
+    words = extractWords(withoutHonorific);
+  }
   if (words.length === 0) return "U";
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();

@@ -17,6 +17,9 @@ export const TENANT_COLLECTIONS = {
   invoices: "invoices",
   transactions: "transactions",
   admissions: "admissions",
+  notices: "notices",
+  leaveRequests: "leave_requests",
+  expenses: "expenses",
   auditLogs: "audit_logs",
 };
 
@@ -115,12 +118,27 @@ export const clampString = (val, maxLen, fallback = "") => {
   return str.slice(0, maxLen);
 };
 
-export const sanitizeMarks = (marks = {}) => ({
-  quiz: Math.max(0, Math.min(10, Number(marks.quiz || 0))),
-  assignment: Math.max(0, Math.min(10, Number(marks.assignment || 0))),
-  midterm: Math.max(0, Math.min(30, Number(marks.midterm || 0))),
-  final: Math.max(0, Math.min(50, Number(marks.final || 0))),
-});
+export const sanitizeMarks = (marks = {}) => {
+  if (
+    marks.markFormat === "cq_mcq" ||
+    marks.cq !== undefined ||
+    marks.mcq !== undefined ||
+    marks.practical !== undefined
+  ) {
+    return {
+      markFormat: "cq_mcq",
+      cq: Math.max(0, Math.min(70, Number(marks.cq || 0))),
+      mcq: Math.max(0, Math.min(30, Number(marks.mcq || 0))),
+      practical: Math.max(0, Math.min(25, Number(marks.practical || 0))),
+    };
+  }
+  return {
+    quiz: Math.max(0, Math.min(10, Number(marks.quiz || 0))),
+    assignment: Math.max(0, Math.min(10, Number(marks.assignment || 0))),
+    midterm: Math.max(0, Math.min(30, Number(marks.midterm || 0))),
+    final: Math.max(0, Math.min(50, Number(marks.final || 0))),
+  };
+};
 
 export const sanitizeUserProfilePayload = (user, tenantId) => {
   const safeTenant = assertValidTenantId(tenantId);
@@ -136,7 +154,7 @@ export const sanitizeUserProfilePayload = (user, tenantId) => {
     name: clampString(user.name, 120, "User"),
     idNumber: clampString(user.idNumber, 64, safeId),
     department: clampString(user.department, 80, "General"),
-    status: ["Active", "Probation", "Suspended"].includes(user.status)
+    status: ["Active", "Pending", "Probation", "Suspended"].includes(user.status)
       ? user.status
       : "Active",
     scholarshipPercent: Math.max(0, Math.min(100, Number(user.scholarshipPercent || 0))),
@@ -167,5 +185,63 @@ export const sanitizeCoursePayload = (course, tenantId) => {
     room: clampString(course.room || "", 60),
     capacity: Math.max(1, Math.min(500, Number(course.capacity || 45))),
     isCore: Boolean(course.isCore),
+    isOptional: Boolean(course.isOptional),
+  };
+};
+
+export const sanitizeNoticePayload = (notice, tenantId) => {
+  const safeTenant = assertValidTenantId(tenantId);
+  const safeId = assertValidDocId(notice.id, "notice.id");
+  return {
+    id: safeId,
+    tenantId: safeTenant,
+    title: clampString(notice.title, 160, "Institutional Notice"),
+    body: clampString(notice.body, 2000, ""),
+    category: ["Academic", "Exam", "Finance", "Holiday", "General"].includes(notice.category)
+      ? notice.category
+      : "General",
+    targetRole: ["all", "student", "teacher", "accounts"].includes(notice.targetRole)
+      ? notice.targetRole
+      : "all",
+    urgent: Boolean(notice.urgent),
+    publishedAt: clampString(notice.publishedAt || new Date().toISOString().slice(0, 10), 32),
+    authorName: clampString(notice.authorName || "Administration", 120),
+  };
+};
+
+export const sanitizeLeaveRequestPayload = (leave, tenantId) => {
+  const safeTenant = assertValidTenantId(tenantId);
+  const safeId = assertValidDocId(leave.id, "leave.id");
+  return {
+    id: safeId,
+    tenantId: safeTenant,
+    applicantId: clampString(leave.applicantId, 128, ""),
+    applicantUid: clampString(leave.applicantUid || leave.applicantId || "", 128),
+    applicantName: clampString(leave.applicantName, 120, "Applicant"),
+    applicantRole: ["student", "teacher"].includes(leave.applicantRole)
+      ? leave.applicantRole
+      : "student",
+    courseId: clampString(leave.courseId || "", 128),
+    startDate: clampString(leave.startDate, 32, ""),
+    endDate: clampString(leave.endDate || leave.startDate, 32, ""),
+    reason: clampString(leave.reason, 500, ""),
+    status: ["Pending", "Approved", "Rejected"].includes(leave.status) ? leave.status : "Pending",
+    reviewedBy: clampString(leave.reviewedBy || "", 120),
+  };
+};
+
+export const sanitizeExpensePayload = (expense, tenantId) => {
+  const safeTenant = assertValidTenantId(tenantId);
+  const safeId = assertValidDocId(expense.id, "expense.id");
+  return {
+    id: safeId,
+    tenantId: safeTenant,
+    date: clampString(expense.date || new Date().toISOString().slice(0, 10), 32),
+    category: clampString(expense.category || "Operations", 80),
+    description: clampString(expense.description || "", 240),
+    amount: Math.max(0, Math.min(100000000, Number(expense.amount || 0))),
+    channel: clampString(expense.channel || "Cash Counter", 64),
+    voucherRef: clampString(expense.voucherRef || "", 64),
+    recordedBy: clampString(expense.recordedBy || "Accounts", 120),
   };
 };

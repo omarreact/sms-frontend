@@ -20,16 +20,20 @@ import { useAuth } from "./AuthContext";
 import { createSeedData } from "../data/seedData";
 import { LocalStorageAdapter } from "../services/erpAdapter";
 import { generateTransactionId } from "../utils/accountingEngine";
+import { validateCourseRegistration, GRADING_SCALES } from "../utils/academicEngine";
 import {
   TENANT_COLLECTIONS,
+  assertValidTenantId,
   getTenantDocPath,
   getTenantCollectionPath,
-  getTenantRecordPath,
   getUserPrivateContactPath,
   mergeInvoicesAndTransactions,
   sanitizeMarks,
   sanitizeUserProfilePayload,
   sanitizeCoursePayload,
+  sanitizeNoticePayload,
+  sanitizeLeaveRequestPayload,
+  sanitizeExpensePayload,
   clampString,
 } from "../utils/tenantScope";
 import { OperationType, handleFirestoreError } from "../services/firebaseError";
@@ -90,6 +94,9 @@ export const ERPStoreProvider = ({ children }) => {
   const [liveInvoices, setLiveInvoices] = useState([]);
   const [liveTransactions, setLiveTransactions] = useState([]);
   const [liveAdmissions, setLiveAdmissions] = useState([]);
+  const [liveNotices, setLiveNotices] = useState([]);
+  const [liveLeaveRequests, setLiveLeaveRequests] = useState([]);
+  const [liveExpenses, setLiveExpenses] = useState([]);
   const [liveAuditLogs, setLiveAuditLogs] = useState([]);
   const [firestoreLoading, setFirestoreLoading] = useState(false);
 
@@ -124,7 +131,7 @@ export const ERPStoreProvider = ({ children }) => {
         const snap = await getDoc(tenantRef);
         if (!snap.exists() && isBootstrappedAdmin) {
           await seedTenantToFirestore(activeTenantId, currentUser);
-        } else {
+        } else if (isBootstrappedAdmin) {
           await ensureUserMembershipInTenant(activeTenantId, currentUser);
         }
       } catch (err) {
@@ -245,9 +252,19 @@ export const ERPStoreProvider = ({ children }) => {
           : (ref) => query(ref, where("studentUid", "==", currentUser.uid))
       );
 
-      // 11 & 12. Admin-only lists: admissions & audit_logs
+      // 11 & 12. Admin-only lists & tenant notices/leaves/expenses
+      subscribeCollection(
+        "leaveRequests",
+        setLiveLeaveRequests,
+        isBootstrappedAdmin
+          ? null
+          : (ref) => query(ref, where("applicantUid", "==", currentUser.uid))
+      );
+
       if (isBootstrappedAdmin) {
         subscribeCollection("admissions", setLiveAdmissions);
+        subscribeCollection("notices", setLiveNotices);
+        subscribeCollection("expenses", setLiveExpenses);
         subscribeCollection("auditLogs", setLiveAuditLogs, null, (docs) =>
           [...docs].sort((a, b) =>
             String(b.timestamp || "").localeCompare(String(a.timestamp || ""))
@@ -255,6 +272,8 @@ export const ERPStoreProvider = ({ children }) => {
         );
       } else {
         setLiveAdmissions([]);
+        setLiveNotices([]);
+        setLiveExpenses([]);
         setLiveAuditLogs([]);
       }
     };
@@ -331,6 +350,27 @@ export const ERPStoreProvider = ({ children }) => {
     return liveAdmissions;
   }, [sandboxMode, state.admissions, activeTenantId, liveAdmissions]);
 
+  const tenantNotices = useMemo(() => {
+    if (sandboxMode) {
+      return (state.notices || []).filter((n) => n.tenantId === activeTenantId);
+    }
+    return liveNotices;
+  }, [sandboxMode, state.notices, activeTenantId, liveNotices]);
+
+  const tenantLeaveRequests = useMemo(() => {
+    if (sandboxMode) {
+      return (state.leaveRequests || []).filter((l) => l.tenantId === activeTenantId);
+    }
+    return liveLeaveRequests;
+  }, [sandboxMode, state.leaveRequests, activeTenantId, liveLeaveRequests]);
+
+  const tenantExpenses = useMemo(() => {
+    if (sandboxMode) {
+      return (state.expenses || []).filter((ex) => ex.tenantId === activeTenantId);
+    }
+    return liveExpenses;
+  }, [sandboxMode, state.expenses, activeTenantId, liveExpenses]);
+
   const tenantAuditLogs = useMemo(() => {
     if (sandboxMode) {
       return state.auditLogs.filter((l) => l.tenantId === activeTenantId);
@@ -341,6 +381,10 @@ export const ERPStoreProvider = ({ children }) => {
   const obeConfigs = useMemo(() => {
     return sandboxMode ? state.obeConfigs : liveObeConfigs;
   }, [sandboxMode, state.obeConfigs, liveObeConfigs]);
+
+  const allTenants = useMemo(() => {
+    return Object.values(state.tenants || DEFAULT_TENANTS);
+  }, [state.tenants]);
 
   const activeUser = useMemo(() => {
     const key = `${activeTenantId}:${state.activeRole}`;
@@ -387,9 +431,12 @@ export const ERPStoreProvider = ({ children }) => {
     const actor = actorUser
       ? `${actorUser.name} (${prev.activeRole.toUpperCase()})`
       : `System (${prev.activeRole.toUpperCase()})`;
+    const suffix = globalThis.crypto?.randomUUID
+      ? globalThis.crypto.randomUUID().slice(0, 6)
+      : String(Date.now()).slice(-6);
     return [
       {
-        id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `aud-${Date.now()}-${suffix}`,
         tenantId,
         timestamp: nowStamp(),
         actor,
@@ -403,7 +450,10 @@ export const ERPStoreProvider = ({ children }) => {
   const writeLiveAuditLog = useCallback(
     async (action, detail) => {
       if (sandboxMode || !currentUser?.uid) return;
-      const logId = `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const suffix = globalThis.crypto?.randomUUID
+        ? globalThis.crypto.randomUUID().slice(0, 6)
+        : String(Date.now()).slice(-6);
+      const logId = `aud-${Date.now()}-${suffix}`;
       const actorLabel = activeUser
         ? `${activeUser.name} (${state.activeRole.toUpperCase()})`
         : `${currentUser.email || "User"} (${state.activeRole.toUpperCase()})`;
@@ -423,14 +473,18 @@ export const ERPStoreProvider = ({ children }) => {
 
   // Context Switchers
   const switchTenant = (tenantId) => {
-    setState((prev) => ({
-      ...prev,
-      activeTenantId: tenantId,
-      activeRole:
-        tenantId !== "dmu" && prev.activeRole === "iqac"
-          ? "admin"
-          : prev.activeRole,
-    }));
+    setState((prev) => {
+      const targetTenant = prev.tenants?.[tenantId];
+      const iqacAllowed = Boolean(targetTenant?.obeEnabled || tenantId === "dmu");
+      return {
+        ...prev,
+        activeTenantId: tenantId,
+        activeRole:
+          !iqacAllowed && prev.activeRole === "iqac"
+            ? "admin"
+            : prev.activeRole,
+      };
+    });
   };
 
   const switchRole = (role) => {
@@ -758,8 +812,38 @@ export const ERPStoreProvider = ({ children }) => {
     );
   };
 
-  // Student Course Add / Drop
-  const registerStudentCourse = async (studentId, courseId) => {
+  // Student Course Add / Drop (with prerequisite, capacity & credit-limit enforcement)
+  const registerStudentCourse = async (studentId, courseId, options = {}) => {
+    const targetCourses = sandboxMode
+      ? state.courses.filter((c) => c.tenantId === activeTenantId)
+      : tenantCourses;
+    const targetEnrollments = sandboxMode
+      ? state.enrollments.filter((e) => e.tenantId === activeTenantId)
+      : tenantEnrollments;
+    const targetPastGrades = sandboxMode
+      ? state.pastGrades.filter((g) => g.tenantId === activeTenantId)
+      : tenantPastGrades;
+
+    const course = targetCourses.find((c) => c.id === courseId);
+    const completedCodes = targetPastGrades
+      .filter((g) => g.studentId === studentId && Number(g.totalMarks || 0) >= 40 && g.status !== "W" && g.status !== "I")
+      .map((g) => g.courseCode);
+
+    const check = validateCourseRegistration({
+      studentId,
+      course,
+      allEnrollments: targetEnrollments.map((e) => {
+        const cObj = targetCourses.find((x) => x.id === e.courseId);
+        return { ...e, credits: cObj?.credits || 3 };
+      }),
+      completedCodes,
+      maxCreditsPerTerm: activeTenant?.maxCreditsPerTerm || 18,
+    });
+
+    if (!check.valid && !options.bypassValidation) {
+      return { ok: false, errors: check.errors };
+    }
+
     if (sandboxMode) {
       setState((prev) => {
         const exists = prev.enrollments.some(
@@ -767,7 +851,7 @@ export const ERPStoreProvider = ({ children }) => {
         );
         if (exists) return prev;
         const tenant = prev.tenants[prev.activeTenantId];
-        const course = prev.courses.find((c) => c.id === courseId);
+        const cObj = prev.courses.find((c) => c.id === courseId);
         const student = prev.users.find((u) => u.id === studentId);
         const newEnrollment = {
           id: `enr-${Date.now()}`,
@@ -775,10 +859,11 @@ export const ERPStoreProvider = ({ children }) => {
           studentId,
           courseId,
           semester: tenant.activeTerm,
+          isOptional: Boolean(cObj?.isOptional),
           marks: { quiz: 0, assignment: 0, midterm: 0, final: 0 },
         };
         const creditFee =
-          Number(course?.credits || 1) * Number(tenant.feeStructure.perCreditTuition);
+          Number(cObj?.credits || 1) * Number(tenant.feeStructure.perCreditTuition);
         const newDebit = {
           id: `led-${Date.now()}`,
           tenantId: prev.activeTenantId,
@@ -786,7 +871,7 @@ export const ERPStoreProvider = ({ children }) => {
           date: todayIso(),
           type: "DEBIT",
           category: "Course Add Tuition",
-          description: `Course Registration: ${course?.courseCode} (${course?.credits} cr)`,
+          description: `Course Registration: ${cObj?.courseCode} (${cObj?.credits} cr)`,
           amount: creditFee,
           channel: "Invoice",
           referenceId: `INV-ADD-${String(Date.now()).slice(-5)}`,
@@ -799,19 +884,18 @@ export const ERPStoreProvider = ({ children }) => {
           auditLogs: appendAudit(
             prev,
             "COURSE_REGISTERED",
-            `${student?.name} added ${course?.courseCode} (+৳${creditFee.toLocaleString()} tuition)`
+            `${student?.name} added ${cObj?.courseCode} (+৳${creditFee.toLocaleString()} tuition)`
           ),
         };
       });
-      return;
+      return { ok: true };
     }
 
     const exists = tenantEnrollments.some(
       (e) => e.studentId === studentId && e.courseId === courseId
     );
-    if (exists) return;
+    if (exists) return { ok: false, errors: ["Already enrolled in this course."] };
 
-    const course = tenantCourses.find((c) => c.id === courseId);
     const student = tenantUsers.find((u) => u.id === studentId);
     const studentUid = student?.uid || currentUser?.uid || studentId;
     const enrId = `enr-${Date.now()}`;
@@ -819,6 +903,7 @@ export const ERPStoreProvider = ({ children }) => {
     const creditFee =
       Number(course?.credits || 1) *
       Number(activeTenant.feeStructure.perCreditTuition);
+    const isStaffActor = isBootstrappedAdmin || ["admin", "accounts"].includes(state.activeRole);
 
     await writeTenantDoc(activeTenantId, "enrollments", enrId, {
       id: enrId,
@@ -845,7 +930,7 @@ export const ERPStoreProvider = ({ children }) => {
       amount: creditFee,
       channel: "Invoice",
       referenceId: `INV-ADD-${String(Date.now()).slice(-5)}`,
-      reconciled: true,
+      reconciled: isStaffActor,
       createdAt: serverTimestamp(),
     });
 
@@ -853,6 +938,7 @@ export const ERPStoreProvider = ({ children }) => {
       "COURSE_REGISTERED",
       `${student?.name || studentId} added ${course?.courseCode} (+৳${creditFee.toLocaleString()} tuition)`
     );
+    return { ok: true };
   };
 
   const dropStudentCourse = async (studentId, courseId) => {
@@ -902,27 +988,34 @@ export const ERPStoreProvider = ({ children }) => {
     const creditRefund =
       Number(course?.credits || 1) *
       Number(activeTenant.feeStructure.perCreditTuition);
-    const invId = `led-drop-${Date.now()}`;
+    const isStaffActor = isBootstrappedAdmin || ["admin", "accounts"].includes(state.activeRole);
 
     await deleteTenantDoc(activeTenantId, "enrollments", enr.id);
-    await writeTenantDoc(activeTenantId, "invoices", invId, {
-      id: invId,
-      tenantId: activeTenantId,
-      studentId,
-      studentUid,
-      date: todayIso(),
-      type: "CREDIT",
-      category: "Waiver",
-      description: `Course Drop Adjustment: ${course?.courseCode}`,
-      amount: creditRefund,
-      channel: "Add/Drop Adjustment",
-      referenceId: `ADJ-DRP-${String(Date.now()).slice(-5)}`,
-      reconciled: true,
-      createdAt: serverTimestamp(),
-    });
+
+    // Only Admin/Accounts can issue CREDIT Waiver adjustments in Firestore Live Mode
+    if (isStaffActor) {
+      const invId = `led-drop-${Date.now()}`;
+      await writeTenantDoc(activeTenantId, "invoices", invId, {
+        id: invId,
+        tenantId: activeTenantId,
+        studentId,
+        studentUid,
+        date: todayIso(),
+        type: "CREDIT",
+        category: "Waiver",
+        description: `Course Drop Adjustment: ${course?.courseCode}`,
+        amount: creditRefund,
+        channel: "Add/Drop Adjustment",
+        referenceId: `ADJ-DRP-${String(Date.now()).slice(-5)}`,
+        reconciled: true,
+        createdAt: serverTimestamp(),
+      });
+    }
     await writeLiveAuditLog(
       "COURSE_DROPPED",
-      `${student?.name || studentId} dropped ${course?.courseCode} (-৳${creditRefund.toLocaleString()} tuition)`
+      isStaffActor
+        ? `${student?.name || studentId} dropped ${course?.courseCode} (-৳${creditRefund.toLocaleString()} tuition)`
+        : `${student?.name || studentId} dropped ${course?.courseCode} (pending Accounts fee adjustment)`
     );
   };
 
@@ -1059,12 +1152,18 @@ export const ERPStoreProvider = ({ children }) => {
   };
 
   // Marks & OBE
-  const updateStudentMarks = async (enrollmentId, marks) => {
+  const updateStudentMarks = async (enrollmentId, marks, extraFields = {}) => {
     if (sandboxMode) {
       setState((prev) => ({
         ...prev,
         enrollments: prev.enrollments.map((e) =>
-          e.id === enrollmentId ? { ...e, marks: { ...e.marks, ...marks } } : e
+          e.id === enrollmentId
+            ? {
+                ...e,
+                ...extraFields,
+                marks: sanitizeMarks({ ...(e.marks || {}), ...marks }),
+              }
+            : e
         ),
       }));
       return;
@@ -1072,8 +1171,9 @@ export const ERPStoreProvider = ({ children }) => {
 
     const enr = tenantEnrollments.find((e) => e.id === enrollmentId);
     if (!enr) return;
-    const sanitized = sanitizeMarks({ ...enr.marks, ...marks });
+    const sanitized = sanitizeMarks({ ...(enr.marks || {}), ...marks });
     await updateTenantDoc(activeTenantId, "enrollments", enrollmentId, {
+      ...extraFields,
       marks: sanitized,
       updatedAt: serverTimestamp(),
     });
@@ -1407,6 +1507,13 @@ export const ERPStoreProvider = ({ children }) => {
   }) => {
     const txnId = generateTransactionId(channel);
     const paymentId = `led-pay-${Date.now()}`;
+    const isStaffActor =
+      isBootstrappedAdmin || ["admin", "accounts"].includes(state.activeRole);
+    // In Live Cloud Mode, student-submitted payments start Pending Verification until Accounts confirms.
+    const autoReconciled = sandboxMode
+      ? channel !== "Bank Challan"
+      : isStaffActor && channel !== "Bank Challan";
+
     const paymentEntry = {
       id: paymentId,
       tenantId: activeTenantId,
@@ -1419,7 +1526,7 @@ export const ERPStoreProvider = ({ children }) => {
       channel,
       walletNumber: walletNumber || undefined,
       referenceId: txnId,
-      reconciled: channel !== "Bank Challan",
+      reconciled: autoReconciled,
     };
 
     if (sandboxMode) {
@@ -1452,7 +1559,7 @@ export const ERPStoreProvider = ({ children }) => {
       amount: Number(amount),
       channel,
       referenceId: txnId,
-      reconciled: channel !== "Bank Challan",
+      reconciled: autoReconciled,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -1462,7 +1569,7 @@ export const ERPStoreProvider = ({ children }) => {
     writeTenantDoc(activeTenantId, "transactions", paymentId, payload);
     writeLiveAuditLog(
       "PAYMENT_RECORDED",
-      `Received ৳${Number(amount).toLocaleString()} via ${channel} (${txnId}) for ${student?.name || studentId}`
+      `Submitted ৳${Number(amount).toLocaleString()} via ${channel} (${txnId}) [${autoReconciled ? "Reconciled" : "Pending Verification"}]`
     );
     return paymentEntry;
   };
@@ -1813,9 +1920,452 @@ export const ERPStoreProvider = ({ children }) => {
     return createdStudent;
   };
 
+  // SaaS Institution Lifecycle, Settings, Notices, Leaves, Cashbook & Bulk Import
+  const createCustomInstitution = async (form) => {
+    const rawSlug = String(form.shortCode || form.name || "inst")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 20);
+    const id = assertValidTenantId(
+      state.tenants[rawSlug] ? `${rawSlug}-${String(Date.now()).slice(-4)}` : rawSlug || `inst-${Date.now()}`
+    );
+    const mode = ["University", "School", "College"].includes(form.mode) ? form.mode : "School";
+    const scale = mode === "University" ? GRADING_SCALES.UGC_4_0 : GRADING_SCALES.NCTB_5_0;
+    const maxGpa = scale === GRADING_SCALES.UGC_4_0 ? 4.0 : 5.0;
+    const paletteMap = {
+      University: { accentHex: "#0F766E", accentHoverHex: "#0D9488", tintBg: "#F0FDFA", borderSoft: "#99F6E4" },
+      School: { accentHex: "#0284C7", accentHoverHex: "#0369A1", tintBg: "#F0F9FF", borderSoft: "#BAE6FD" },
+      College: { accentHex: "#4338CA", accentHoverHex: "#4F46E5", tintBg: "#EEF2FF", borderSoft: "#C7D2FE" },
+    };
+    const palette = paletteMap[mode];
+    const departments = String(form.departments || (mode === "School" ? "Class 6, Class 7, Class 8, Class 9, Class 10" : mode === "College" ? "Science, Business Studies, Humanities" : "CSE, EEE, BBA"))
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const newTenant = {
+      id,
+      name: clampString(form.name, 160, "New Institution"),
+      bengaliName: clampString(form.bengaliName || "", 160),
+      shortCode: clampString(form.shortCode || id.toUpperCase(), 20),
+      eiin: clampString(form.eiin || "", 32),
+      regulatoryBody: clampString(form.boardOrAuthority || (mode === "University" ? "UGC Bangladesh" : "NCTB Education Board"), 160),
+      boardOrAuthority: clampString(form.boardOrAuthority || (mode === "University" ? "UGC Bangladesh" : "NCTB Education Board"), 120),
+      mode,
+      gradingScale: scale,
+      maxGpa,
+      activeTerm: clampString(form.activeTerm || (mode === "University" ? "Spring 2026" : "Annual Session 2026"), 80),
+      academicSystem: mode === "University" ? "Credit-Hour Semester System" : mode === "College" ? "HSC Group & Practical Lab System" : "Class, Shift & Section System",
+      shifts: ["Morning Shift", "Day Shift"],
+      attendanceThreshold: Number(form.attendanceThreshold || 75),
+      retakePolicy: "best_attempt",
+      maxCreditsPerTerm: 18,
+      obeEnabled: mode === "University",
+      obeThreshold: 60,
+      departments: departments.length ? departments : ["General"],
+      campusAddress: clampString(form.campusAddress || "Dhaka, Bangladesh", 240),
+      accentHex: form.accentHex || palette.accentHex,
+      accentHoverHex: palette.accentHoverHex,
+      tintBg: palette.tintBg,
+      borderSoft: palette.borderSoft,
+      feeStructure: {
+        admissionFee: mode === "University" ? 12000 : 5500,
+        perCreditTuition: mode === "University" ? 3000 : 1500,
+        labFee: mode === "University" ? 2500 : 800,
+        libraryFee: 800,
+        examFee: 1500,
+      },
+    };
+
+    const adminId = `${id}-admin-1`;
+    const teacherId = `${id}-fac-1`;
+    const studentId = `${id}-stu-1`;
+    const accId = `${id}-acc-1`;
+    const starterCourseId = `${id}-core-101`;
+    const firstDept = newTenant.departments[0];
+
+    const starterUsers = [
+      { id: adminId, tenantId: id, role: "admin", name: form.adminName?.trim() || `Principal / Admin (${newTenant.shortCode})`, idNumber: `${newTenant.shortCode}-ADM-01`, department: "Administration", designation: "Head of Institution", status: "Active", email: `admin@${id}.edu.bd`, phone: "" },
+      { id: teacherId, tenantId: id, role: "teacher", name: "Senior Faculty Member", idNumber: `${newTenant.shortCode}-FAC-01`, department: firstDept, designation: mode === "University" ? "Assistant Professor" : "Senior Lecturer", status: "Active", email: `faculty@${id}.edu.bd`, phone: "" },
+      { id: studentId, tenantId: id, role: "student", name: "Sample Enrolled Student", idNumber: `${newTenant.shortCode}-26-0001`, department: firstDept, batch: newTenant.activeTerm, semesterLevel: firstDept, status: "Active", scholarshipPercent: 0, email: `student@${id}.edu.bd`, phone: "" },
+      { id: accId, tenantId: id, role: "accounts", name: "Accounts Officer", idNumber: `${newTenant.shortCode}-FIN-01`, department: "Accounts", designation: "Accounts Officer", status: "Active", email: `accounts@${id}.edu.bd`, phone: "" },
+    ];
+
+    const starterCourse = {
+      id: starterCourseId,
+      tenantId: id,
+      courseCode: mode === "University" ? "GEN-101" : "CORE-101",
+      courseName: mode === "University" ? "Foundation Computing & Academic Skills" : "General Mathematics & Core Studies",
+      department: firstDept,
+      credits: mode === "University" ? 3 : 1,
+      prerequisite: "None",
+      semester: newTenant.activeTerm,
+      section: "A",
+      facultyId: teacherId,
+      schedule: "Sun/Tue 09:30-11:00",
+      room: "Room 101",
+      capacity: 45,
+      isCore: true,
+    };
+
+    const starterEnrollment = {
+      id: `enr-${id}-1`,
+      tenantId: id,
+      studentId,
+      courseId: starterCourseId,
+      semester: newTenant.activeTerm,
+      marks: { quiz: 8, assignment: 8, midterm: 24, final: 40 },
+    };
+
+    const starterSession = {
+      id: `att-${id}-1`,
+      tenantId: id,
+      courseId: starterCourseId,
+      date: todayIso(),
+      records: { [studentId]: "Present" },
+    };
+
+    const starterInvoice = {
+      id: `led-${id}-1`,
+      tenantId: id,
+      studentId,
+      date: todayIso(),
+      type: "DEBIT",
+      category: "Session & Tuition Fee",
+      description: `${newTenant.activeTerm} Initial Fee Assessment`,
+      amount: newTenant.feeStructure.admissionFee,
+      channel: "Invoice",
+      referenceId: `INV-${newTenant.shortCode}-001`,
+      reconciled: true,
+    };
+
+    if (sandboxMode) {
+      setState((prev) => ({
+        ...prev,
+        activeTenantId: id,
+        activeRole: "admin",
+        activeUserIdByTenantRole: {
+          ...prev.activeUserIdByTenantRole,
+          [`${id}:admin`]: adminId,
+          [`${id}:teacher`]: teacherId,
+          [`${id}:student`]: studentId,
+          [`${id}:accounts`]: accId,
+          [`${id}:iqac`]: adminId,
+        },
+        tenants: { ...prev.tenants, [id]: newTenant },
+        users: [...starterUsers, ...prev.users],
+        courses: [...prev.courses, starterCourse],
+        enrollments: [...prev.enrollments, starterEnrollment],
+        attendanceSessions: [...prev.attendanceSessions, starterSession],
+        ledgerEntries: [...prev.ledgerEntries, starterInvoice],
+        auditLogs: appendAudit(
+          prev,
+          "INSTITUTION_CREATED",
+          `Created new ${mode} workspace: ${newTenant.name} (${newTenant.shortCode})`,
+          id
+        ),
+      }));
+    } else if (isBootstrappedAdmin) {
+      const { setDoc } = await import("firebase/firestore");
+      await setDoc(doc(db, getTenantDocPath(id)), {
+        ...newTenant,
+        updatedAt: serverTimestamp(),
+      });
+      await ensureUserMembershipInTenant(id, currentUser, { role: "admin" });
+      setState((prev) => ({ ...prev, activeTenantId: id, activeRole: "admin" }));
+    }
+
+    return newTenant;
+  };
+
+  const updateTenantSettings = async (updates) => {
+    const cleanUpdates = {
+      name: clampString(updates.name ?? activeTenant.name, 160),
+      bengaliName: clampString(updates.bengaliName ?? activeTenant.bengaliName ?? "", 160),
+      shortCode: clampString(updates.shortCode ?? activeTenant.shortCode, 20),
+      eiin: clampString(updates.eiin ?? activeTenant.eiin ?? "", 32),
+      boardOrAuthority: clampString(updates.boardOrAuthority ?? activeTenant.boardOrAuthority ?? "", 120),
+      activeTerm: clampString(updates.activeTerm ?? activeTenant.activeTerm, 80),
+      campusAddress: clampString(updates.campusAddress ?? activeTenant.campusAddress ?? "", 240),
+      attendanceThreshold: Math.max(40, Math.min(100, Number(updates.attendanceThreshold ?? activeTenant.attendanceThreshold ?? 75))),
+      retakePolicy: ["best_attempt", "latest_attempt", "average_attempt"].includes(updates.retakePolicy)
+        ? updates.retakePolicy
+        : activeTenant.retakePolicy || "best_attempt",
+      maxCreditsPerTerm: Math.max(3, Math.min(36, Number(updates.maxCreditsPerTerm ?? activeTenant.maxCreditsPerTerm ?? 18))),
+      departments: Array.isArray(updates.departments) && updates.departments.length > 0
+        ? updates.departments
+        : activeTenant.departments,
+      shifts: Array.isArray(updates.shifts) ? updates.shifts : activeTenant.shifts || [],
+      logoDataUrl:
+        typeof updates.logoDataUrl === "string"
+          ? updates.logoDataUrl.slice(0, 200000)
+          : activeTenant.logoDataUrl || "",
+    };
+
+    if (sandboxMode) {
+      setState((prev) => ({
+        ...prev,
+        tenants: {
+          ...prev.tenants,
+          [prev.activeTenantId]: {
+            ...prev.tenants[prev.activeTenantId],
+            ...cleanUpdates,
+          },
+        },
+        auditLogs: appendAudit(
+          prev,
+          "INSTITUTION_SETTINGS_UPDATED",
+          `Updated academic settings & branding for ${cleanUpdates.shortCode}`
+        ),
+      }));
+      return;
+    }
+
+    const tenantPath = getTenantDocPath(activeTenantId);
+    try {
+      const { updateDoc } = await import("firebase/firestore");
+      await updateDoc(doc(db, tenantPath), {
+        ...cleanUpdates,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, tenantPath);
+    }
+    await writeLiveAuditLog(
+      "INSTITUTION_SETTINGS_UPDATED",
+      `Updated academic settings & branding for ${cleanUpdates.shortCode}`
+    );
+  };
+
+  const restoreTenantBackup = (backupPayload) => {
+    if (!sandboxMode || !backupPayload?.data) return;
+    const tid = activeTenantId;
+    const replaceTenantSlice = (existing = [], incoming = []) => [
+      ...existing.filter((x) => x.tenantId !== tid),
+      ...incoming.map((x) => ({ ...x, tenantId: tid })),
+    ];
+    setState((prev) => ({
+      ...prev,
+      tenants: backupPayload.tenant
+        ? { ...prev.tenants, [tid]: { ...backupPayload.tenant, id: tid } }
+        : prev.tenants,
+      users: replaceTenantSlice(prev.users, backupPayload.data.users || []),
+      courses: replaceTenantSlice(prev.courses, backupPayload.data.courses || []),
+      enrollments: replaceTenantSlice(prev.enrollments, backupPayload.data.enrollments || []),
+      pastGrades: replaceTenantSlice(prev.pastGrades, backupPayload.data.pastGrades || []),
+      attendanceSessions: replaceTenantSlice(prev.attendanceSessions, backupPayload.data.attendanceSessions || []),
+      attendanceWaivers: replaceTenantSlice(prev.attendanceWaivers, backupPayload.data.attendanceWaivers || []),
+      ledgerEntries: replaceTenantSlice(prev.ledgerEntries, backupPayload.data.ledgerEntries || []),
+      admissions: replaceTenantSlice(prev.admissions, backupPayload.data.admissions || []),
+      notices: replaceTenantSlice(prev.notices || [], backupPayload.data.notices || []),
+      leaveRequests: replaceTenantSlice(prev.leaveRequests || [], backupPayload.data.leaveRequests || []),
+      expenses: replaceTenantSlice(prev.expenses || [], backupPayload.data.expenses || []),
+      obeConfigs: { ...prev.obeConfigs, ...(backupPayload.data.obeConfigs || {}) },
+      auditLogs: appendAudit(prev, "BACKUP_RESTORED", `Restored JSON tenant snapshot for ${tid.toUpperCase()}`),
+    }));
+  };
+
+  const bulkImportUsers = async (rows = []) => {
+    let added = 0;
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i];
+      await createUser({ ...row, id: `${activeTenantId}-imp-${Date.now()}-${i}` });
+      added += 1;
+    }
+    return added;
+  };
+
+  const bulkImportMarks = async (rows = []) => {
+    let updated = 0;
+    for (const row of rows) {
+      const student = tenantUsers.find((u) => u.idNumber === row.idNumber && u.role === "student");
+      const course = tenantCourses.find((c) => c.courseCode === row.courseCode);
+      if (!student || !course) continue;
+      const enr = tenantEnrollments.find((e) => e.studentId === student.id && e.courseId === course.id);
+      if (!enr) continue;
+      await updateStudentMarks(enr.id, row.marks, row.status ? { status: row.status } : {});
+      updated += 1;
+    }
+    if (updated > 0) {
+      await saveCourseMarksAudit(`Bulk CSV Import (${updated} records)`);
+    }
+    return updated;
+  };
+
+  const toggleEnrollmentOptional = async (enrollmentId) => {
+    const enr = tenantEnrollments.find((e) => e.id === enrollmentId);
+    if (!enr) return;
+    const nextVal = !Boolean(enr.isOptional);
+    if (sandboxMode) {
+      setState((prev) => ({
+        ...prev,
+        enrollments: prev.enrollments.map((e) =>
+          e.id === enrollmentId ? { ...e, isOptional: nextVal } : e
+        ),
+      }));
+      return;
+    }
+    await updateTenantDoc(activeTenantId, "enrollments", enrollmentId, {
+      isOptional: nextVal,
+      updatedAt: serverTimestamp(),
+    });
+  };
+
+  const setEnrollmentStatus = async (enrollmentId, nextStatus) => {
+    const status = ["Enrolled", "W", "I"].includes(nextStatus) ? nextStatus : "Enrolled";
+    if (sandboxMode) {
+      setState((prev) => ({
+        ...prev,
+        enrollments: prev.enrollments.map((e) =>
+          e.id === enrollmentId ? { ...e, status } : e
+        ),
+        auditLogs: appendAudit(prev, "ENROLLMENT_STATUS", `Set enrollment ${enrollmentId} status to ${status}`),
+      }));
+      return;
+    }
+    await updateTenantDoc(activeTenantId, "enrollments", enrollmentId, {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  };
+
+  const publishNotice = async (noticeData) => {
+    const id = `not-${Date.now()}`;
+    const sanitized = sanitizeNoticePayload(
+      {
+        ...noticeData,
+        id,
+        publishedAt: todayIso(),
+        authorName: activeUser?.name || "Administration",
+      },
+      activeTenantId
+    );
+    if (sandboxMode) {
+      setState((prev) => ({
+        ...prev,
+        notices: [sanitized, ...(prev.notices || [])],
+        auditLogs: appendAudit(prev, "NOTICE_PUBLISHED", `Published notice: ${sanitized.title}`),
+      }));
+      return;
+    }
+    await writeTenantDoc(activeTenantId, "notices", id, {
+      ...sanitized,
+      createdAt: serverTimestamp(),
+    });
+    await writeLiveAuditLog("NOTICE_PUBLISHED", `Published notice: ${sanitized.title}`);
+  };
+
+  const deleteNotice = async (noticeId) => {
+    if (sandboxMode) {
+      setState((prev) => ({
+        ...prev,
+        notices: (prev.notices || []).filter((n) => n.id !== noticeId),
+      }));
+      return;
+    }
+    await deleteTenantDoc(activeTenantId, "notices", noticeId);
+  };
+
+  const submitLeaveRequest = async (leaveData) => {
+    const id = `lv-${Date.now()}`;
+    const sanitized = sanitizeLeaveRequestPayload(
+      {
+        ...leaveData,
+        id,
+        applicantId: activeUser?.id || currentUser?.uid || "unknown",
+        applicantUid: activeUser?.uid || currentUser?.uid || activeUser?.id || "unknown",
+        applicantName: activeUser?.name || "Applicant",
+        applicantRole: state.activeRole === "teacher" ? "teacher" : "student",
+        status: "Pending",
+      },
+      activeTenantId
+    );
+    if (sandboxMode) {
+      setState((prev) => ({
+        ...prev,
+        leaveRequests: [sanitized, ...(prev.leaveRequests || [])],
+        auditLogs: appendAudit(
+          prev,
+          "LEAVE_SUBMITTED",
+          `${sanitized.applicantName} requested leave (${sanitized.startDate} to ${sanitized.endDate})`
+        ),
+      }));
+      return;
+    }
+    await writeTenantDoc(activeTenantId, "leaveRequests", id, {
+      ...sanitized,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await writeLiveAuditLog(
+      "LEAVE_SUBMITTED",
+      `${sanitized.applicantName} requested leave (${sanitized.startDate} to ${sanitized.endDate})`
+    );
+  };
+
+  const reviewLeaveRequest = async (leaveId, decision) => {
+    const status = decision === "Approved" ? "Approved" : "Rejected";
+    const reviewer = activeUser?.name || "Admin";
+    if (sandboxMode) {
+      setState((prev) => ({
+        ...prev,
+        leaveRequests: (prev.leaveRequests || []).map((l) =>
+          l.id === leaveId ? { ...l, status, reviewedBy: reviewer } : l
+        ),
+        auditLogs: appendAudit(prev, "LEAVE_REVIEWED", `${status} leave request ${leaveId}`),
+      }));
+      return;
+    }
+    await updateTenantDoc(activeTenantId, "leaveRequests", leaveId, {
+      status,
+      reviewedBy: clampString(reviewer, 120),
+      updatedAt: serverTimestamp(),
+    });
+    await writeLiveAuditLog("LEAVE_REVIEWED", `${status} leave request ${leaveId}`);
+  };
+
+  const recordExpense = async (expenseData) => {
+    const id = `exp-${Date.now()}`;
+    const sanitized = sanitizeExpensePayload(
+      {
+        ...expenseData,
+        id,
+        date: expenseData.date || todayIso(),
+        recordedBy: activeUser?.name || "Accounts Office",
+      },
+      activeTenantId
+    );
+    if (sandboxMode) {
+      setState((prev) => ({
+        ...prev,
+        expenses: [sanitized, ...(prev.expenses || [])],
+        auditLogs: appendAudit(
+          prev,
+          "EXPENSE_RECORDED",
+          `Recorded expense ৳${Number(sanitized.amount).toLocaleString()} (${sanitized.category})`
+        ),
+      }));
+      return;
+    }
+    await writeTenantDoc(activeTenantId, "expenses", id, {
+      ...sanitized,
+      createdAt: serverTimestamp(),
+    });
+    await writeLiveAuditLog(
+      "EXPENSE_RECORDED",
+      `Recorded expense ৳${Number(sanitized.amount).toLocaleString()} (${sanitized.category})`
+    );
+  };
+
+  const approvePendingMember = async (userId) => {
+    await toggleUserStatus(userId, "Active");
+  };
+
   const value = {
     state,
     activeTenant,
+    allTenants,
     activeRole: state.activeRole,
     activeUser,
     tenantUsers,
@@ -1826,6 +2376,9 @@ export const ERPStoreProvider = ({ children }) => {
     tenantWaivers,
     tenantLedger,
     tenantAdmissions,
+    tenantNotices,
+    tenantLeaveRequests,
+    tenantExpenses,
     tenantAuditLogs,
     obeConfigs,
     sandboxMode,
@@ -1839,11 +2392,14 @@ export const ERPStoreProvider = ({ children }) => {
     createUser,
     updateUser,
     toggleUserStatus,
+    approvePendingMember,
     saveCourse,
     deleteCourse,
     assignCourseToFaculty,
     registerStudentCourse,
     dropStudentCourse,
+    toggleEnrollmentOptional,
+    setEnrollmentStatus,
     markAttendance,
     grantAttendanceWaiver,
     updateStudentMarks,
@@ -1859,6 +2415,16 @@ export const ERPStoreProvider = ({ children }) => {
     submitApplicant,
     advanceAdmissionStage,
     approveAndEnrollApplicant,
+    createCustomInstitution,
+    updateTenantSettings,
+    restoreTenantBackup,
+    bulkImportUsers,
+    bulkImportMarks,
+    publishNotice,
+    deleteNotice,
+    submitLeaveRequest,
+    reviewLeaveRequest,
+    recordExpense,
   };
 
   return (

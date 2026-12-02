@@ -100,8 +100,43 @@ export const PORTAL_DEFINITIONS = [
 export const getPortalBySlug = (slug) =>
   PORTAL_DEFINITIONS.find((p) => p.slug === slug) || PORTAL_DEFINITIONS[0];
 
-export const getPortalByTenantId = (tenantId) =>
-  PORTAL_DEFINITIONS.find((p) => p.tenantId === tenantId) || PORTAL_DEFINITIONS[0];
+export const getPortalByTenantId = (tenantId, customTenants = []) => {
+  const builtin = PORTAL_DEFINITIONS.find((p) => p.tenantId === tenantId);
+  if (builtin) return builtin;
+
+  const custom = (customTenants || []).find((t) => t.id === tenantId);
+  if (custom) {
+    const modeTemplate =
+      PORTAL_DEFINITIONS.find((p) => p.mode === custom.mode) || PORTAL_DEFINITIONS[0];
+    return {
+      slug: custom.id,
+      tenantId: custom.id,
+      mode: custom.mode || "University",
+      route: `/portal/${custom.id}`,
+      accentHex: custom.accentHex || modeTemplate.accentHex,
+      accentHoverHex: custom.accentHoverHex || modeTemplate.accentHoverHex,
+      tintBg: custom.tintBg || modeTemplate.tintBg,
+      borderSoft: custom.borderSoft || modeTemplate.borderSoft,
+      isCustom: true,
+      en: {
+        title: `${custom.mode || "Academic"} Portal`,
+        institutionName: custom.name || "Custom Institution",
+        badge: custom.boardOrAuthority || modeTemplate.en.badge,
+        highlights: modeTemplate.en.highlights,
+        cta: `Enter ${custom.shortCode || custom.name} Portal`,
+      },
+      bn: {
+        title: modeTemplate.bn.title,
+        institutionName: custom.bengaliName || custom.name || "প্রতিষ্ঠান",
+        badge: custom.boardOrAuthority || modeTemplate.bn.badge,
+        highlights: modeTemplate.bn.highlights,
+        cta: "পোর্টালে প্রবেশ করুন",
+      },
+    };
+  }
+
+  return PORTAL_DEFINITIONS[0];
+};
 
 export const getPortalDomainVocabulary = (tenantOrMode) => {
   const mode =

@@ -17,11 +17,14 @@ const AssignCourse = () => {
     tenantEnrollments,
     tenantAttendanceSessions,
     tenantWaivers,
+    tenantLeaveRequests = [],
     assignCourseToFaculty,
     grantAttendanceWaiver,
   } = useERPStore();
   const { addToast } = useUI();
   const vocab = getPortalDomainVocabulary(activeTenant);
+  const attendanceThreshold =
+    Number(activeTenant?.attendanceThreshold) || ATTENDANCE_THRESHOLD;
 
   const facultyList = useMemo(
     () => tenantUsers.filter((u) => u.role === "teacher"),
@@ -52,8 +55,13 @@ const AssignCourse = () => {
       const sessions = tenantAttendanceSessions.filter(
         (s) => s.courseId === course.id
       );
-      const stats = computeCourseAttendancePercent(sessions, student.id);
-      if (stats.percent < ATTENDANCE_THRESHOLD) {
+      const stats = computeCourseAttendancePercent(
+        sessions,
+        student.id,
+        tenantLeaveRequests,
+        course.id
+      );
+      if (stats.percent < attendanceThreshold) {
         const waiver = tenantWaivers.find(
           (w) => w.studentId === student.id && w.courseId === course.id
         );
@@ -72,6 +80,8 @@ const AssignCourse = () => {
     tenantCourses,
     tenantAttendanceSessions,
     tenantWaivers,
+    tenantLeaveRequests,
+    attendanceThreshold,
   ]);
 
   const handleAssign = (e) => {
@@ -219,7 +229,7 @@ const AssignCourse = () => {
           <div>
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-amber-600" />
-              Attendance Shortage Waivers (&lt;75% Exam Gate Override)
+              Attendance Shortage Waivers (&lt;{attendanceThreshold}% Exam Gate Override)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Grant documented medical or official waivers to unblock eligible examinees
@@ -252,7 +262,7 @@ const AssignCourse = () => {
                     colSpan="5"
                     className="px-4 py-8 text-center text-slate-500"
                   >
-                    All enrolled students currently meet the 75% attendance requirement.
+                    All enrolled students currently meet the {attendanceThreshold}% attendance requirement.
                   </td>
                 </tr>
               ) : (
@@ -279,7 +289,7 @@ const AssignCourse = () => {
                       {waiver ? (
                         <StatusBadge status="Waived" label="Waived by Admin" />
                       ) : (
-                        <StatusBadge status="Blocked" label="Below 75%" />
+                        <StatusBadge status="Blocked" label={`Below ${attendanceThreshold}%`} />
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-right">

@@ -21,9 +21,13 @@ test("bilingual translation lookup resolves EN and BN with safe fallback", () =>
   );
 });
 
-test("getInitials strips honorific titles cleanly", () => {
+test("getInitials strips honorific titles, punctuation, and parenthetical tags cleanly", () => {
   assert.equal(getInitials("Dr. Farhana Rahman"), "FR");
   assert.equal(getInitials("Md. Tanvir Ahmed"), "TA");
   assert.equal(getInitials("Nusrat Jahan"), "NJ");
+  assert.equal(getInitials("Principal / Admin (RIS)"), "PA");
+  assert.equal(getInitials("Accounts & Finance (DMU)"), "AF");
+  assert.equal(getInitials("(RIS)"), "RI");
+  assert.equal(getInitials("/"), "U");
   assert.equal(getInitials(""), "U");
 });

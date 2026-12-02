@@ -59,6 +59,14 @@ const BRAND_ACCENTS = {
     btn: "bg-teal-700 hover:bg-teal-800",
     tagline: "Counter Deposit Slip",
   },
+  "Cash Counter": {
+    hex: "#334155",
+    bg: "bg-slate-100",
+    border: "border-slate-700",
+    text: "text-slate-800",
+    btn: "bg-slate-800 hover:bg-slate-900",
+    tagline: "Accounts Desk Receipt",
+  },
 };
 
 const detectBdOperator = (num = "") => {
@@ -78,13 +86,13 @@ const PaymentCheckoutModal = ({
   onPaymentComplete,
   onPrintReceipt,
 }) => {
-  const { activeTenant, processStudentPayment } = useERPStore();
+  const { activeTenant, sandboxMode, processStudentPayment } = useERPStore();
   const { addToast } = useUI();
 
   const [step, setStep] = useState(1);
   const [channel, setChannel] = useState("bKash");
   const [amount, setAmount] = useState(String(defaultAmount || ""));
-  const [walletNumber, setWalletNumber] = useState(student?.phone || "017");
+  const [walletNumber, setWalletNumber] = useState(student?.phone || "");
   const [pinOrRef, setPinOrRef] = useState("");
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState(null);
@@ -97,7 +105,7 @@ const PaymentCheckoutModal = ({
       prevOpenKeyRef.current = key;
       setStep(1);
       setAmount(defaultAmount > 0 ? String(defaultAmount) : "");
-      setWalletNumber(student?.phone || "017");
+      setWalletNumber(student?.phone || "");
       setPinOrRef("");
       setError("");
       setReceipt(null);
@@ -161,9 +169,13 @@ const PaymentCheckoutModal = ({
     setReceipt(entry);
     setStep(3);
     addToast({
-      title: `Payment Authorized (${entry.referenceId})`,
-      description: `${formatBDT(entry.amount)} settled via ${channel}.`,
-      variant: "success",
+      title: entry.reconciled
+        ? `Payment Authorized (${entry.referenceId})`
+        : `Payment Submitted (${entry.referenceId})`,
+      description: entry.reconciled
+        ? `${formatBDT(entry.amount)} settled via ${channel}.`
+        : `${formatBDT(entry.amount)} queued for Accounts verification.`,
+      variant: entry.reconciled ? "success" : "info",
     });
     if (onPaymentComplete) onPaymentComplete(entry);
   };
@@ -444,16 +456,38 @@ const PaymentCheckoutModal = ({
         {/* Step 3: Confirmation & Transaction Reference */}
         {step === 3 && receipt && (
           <div className="p-6 space-y-5 animate-fade-up">
-            <div className="flex items-start gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
-              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+            <div
+              className={`flex items-start gap-3 p-4 rounded-xl border ${
+                receipt.reconciled
+                  ? "bg-emerald-50 border-emerald-200"
+                  : "bg-sky-50 border-sky-200"
+              }`}
+            >
+              <CheckCircle2
+                className={`w-5 h-5 shrink-0 mt-0.5 ${
+                  receipt.reconciled ? "text-emerald-700" : "text-sky-700"
+                }`}
+              />
               <div>
-                <h4 className="text-sm font-bold text-emerald-900">
-                  Payment Authorized &amp; Credited to Ledger
+                <h4
+                  className={`text-sm font-bold ${
+                    receipt.reconciled ? "text-emerald-900" : "text-sky-900"
+                  }`}
+                >
+                  {receipt.reconciled
+                    ? "Payment Authorized & Credited to Ledger"
+                    : "Payment Submitted — Pending Verification"}
                 </h4>
-                <p className="text-xs text-emerald-800 mt-1">
-                  {receipt.channel === "Bank Challan"
-                    ? "Challan recorded as pending bank reconciliation."
-                    : "Real-time settlement complete. Student balance updated immediately."}
+                <p
+                  className={`text-xs mt-1 ${
+                    receipt.reconciled ? "text-emerald-800" : "text-sky-800"
+                  }`}
+                >
+                  {receipt.reconciled
+                    ? sandboxMode
+                      ? "Sandbox settlement complete. Student balance updated immediately."
+                      : "Verified settlement complete. Student balance updated immediately."
+                    : "Recorded in ledger as Pending Verification until Accounts Office reconciles the reference."}
                 </p>
               </div>
             </div>
