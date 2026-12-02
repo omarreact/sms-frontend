@@ -87,7 +87,7 @@ service cloud.firestore {
         data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
         data.shortCode is string && data.shortCode.size() >= 2 && data.shortCode.size() <= 20 &&
         (!('regulatoryBody' in data) || (data.regulatoryBody is string && data.regulatoryBody.size() <= 160)) &&
-        data.mode in ['University', 'College'] &&
+        data.mode in ['University', 'School', 'College'] &&
         data.gradingScale in ['UGC_4_0', 'NCTB_5_0'] &&
         data.maxGpa is number && data.maxGpa > 0 && data.maxGpa <= 5.0 &&
         data.activeTerm is string && data.activeTerm.size() >= 2 && data.activeTerm.size() <= 80 &&
@@ -338,7 +338,7 @@ service cloud.firestore {
     match /tenants/{tenantId} {
       // Tenant institution catalog metadata (non-PII)
       allow get: if isSignedIn() && isValidId(tenantId);
-      allow list: if isSignedIn() && resource.data.mode in ['University', 'College'];
+      allow list: if isSignedIn() && resource.data.mode in ['University', 'School', 'College'];
 
       allow create: if isBootstrappedAdmin() &&
         isValidId(tenantId) &&

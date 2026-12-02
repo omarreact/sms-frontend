@@ -2,14 +2,14 @@
   "entities": {
     "Tenant": {
       "title": "Tenant",
-      "description": "Institution tenant configuration (University or College) with grading scale, active term, and fee schedule.",
+      "description": "Institution tenant configuration (University, School, or College) with grading scale, active term, and fee schedule.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 2, "maxLength": 160 },
         "shortCode": { "type": "string", "minLength": 2, "maxLength": 20 },
         "regulatoryBody": { "type": "string", "maxLength": 160 },
-        "mode": { "type": "string", "enum": ["University", "College"] },
+        "mode": { "type": "string", "enum": ["University", "School", "College"] },
         "gradingScale": { "type": "string", "enum": ["UGC_4_0", "NCTB_5_0"] },
         "maxGpa": { "type": "number" },
         "activeTerm": { "type": "string", "minLength": 2, "maxLength": 80 },
