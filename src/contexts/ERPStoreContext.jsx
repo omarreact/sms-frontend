@@ -1498,7 +1498,7 @@ export const ERPStoreProvider = ({ children }) => {
     );
   };
 
-  const processStudentPayment = ({
+  const processStudentPayment = async ({
     studentId,
     amount,
     channel,
