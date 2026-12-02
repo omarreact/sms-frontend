@@ -48,6 +48,7 @@ const ACCOUNTS_NAV = [
 const AccountsDashboard = () => {
   const {
     activeTenant,
+    sandboxMode,
     tenantUsers,
     tenantLedger,
     tenantExpenses = [],
@@ -682,23 +683,26 @@ const AccountsDashboard = () => {
                           />
                         </td>
                         <td className="px-4 py-2.5 text-right space-x-2 whitespace-nowrap">
-                          {!tx.reconciled && (
+                          {!tx.reconciled && sandboxMode && (
                             <button
                               type="button"
                               onClick={() => {
                                 reconcilePayment(tx.id);
                                 addToast({
-                                  title: "Payment Reconciled",
-                                  description: `Verified ${tx.referenceId} (${formatBDT(
-                                    tx.amount
-                                  )}).`,
+                                  title: "Demo Payment Reconciled",
+                                  description: `Sandbox-only verification for ${tx.referenceId} (${formatBDT(tx.amount)}).`,
                                   variant: "success",
                                 });
                               }}
                               className="px-2.5 py-1 text-xs font-semibold text-white bg-tenant bg-tenant-hover rounded-md cursor-pointer"
                             >
-                              Verify &amp; Reconcile
+                              Verify Demo Payment
                             </button>
+                          )}
+                          {!tx.reconciled && !sandboxMode && (
+                            <span className="text-xs font-medium text-amber-700" title="Live reconciliation requires a trusted payment-provider backend">
+                              Backend verification required
+                            </span>
                           )}
                           {stu && (
                             <button

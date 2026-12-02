@@ -455,9 +455,10 @@ service cloud.firestore {
           resource.data.uid == request.auth.uid ||
           isTenantStaff(tenantId)
         );
-        allow list: if isVerifiedUser() && (
+        allow list: if isVerifiedUser() && isValidId(tenantId) && (
           isBootstrappedAdmin() ||
-          resource.data.uid == request.auth.uid
+          resource.data.uid == request.auth.uid ||
+          isTenantStaff(tenantId)
         );
 
         // Self-registration strictly locked to student + Pending approval + own UID
@@ -497,7 +498,7 @@ service cloud.firestore {
           allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(userId) && isValidId(contactId) && (
             userId == request.auth.uid || isTenantAdmin(tenantId)
           );
-          allow list: if isVerifiedUser() && (
+          allow list: if isVerifiedUser() && isValidId(tenantId) && (isBootstrappedAdmin() || isActiveTenantMember(tenantId)) && (
             isBootstrappedAdmin() || resource.data.uid == request.auth.uid
           );
 
@@ -532,9 +533,9 @@ service cloud.firestore {
         allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(courseId) && (
           isBootstrappedAdmin() || isActiveTenantMember(tenantId)
         );
-        allow list: if isVerifiedUser() && (
+        allow list: if isVerifiedUser() && isValidId(tenantId) && (isBootstrappedAdmin() || isActiveTenantMember(tenantId)) && (
           isBootstrappedAdmin() ||
-          resource.data.facultyUid == request.auth.uid
+          isActiveTenantMember(tenantId)
         );
 
         allow create: if isVerifiedUser() &&
@@ -565,7 +566,7 @@ service cloud.firestore {
           resource.data.studentUid == request.auth.uid ||
           isTenantStaff(tenantId)
         );
-        allow list: if isVerifiedUser() && (
+        allow list: if isVerifiedUser() && isValidId(tenantId) && (isBootstrappedAdmin() || isActiveTenantMember(tenantId)) && (
           isBootstrappedAdmin() ||
           resource.data.studentUid == request.auth.uid ||
           resource.data.facultyUid == request.auth.uid
@@ -610,7 +611,7 @@ service cloud.firestore {
         allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(sessionId) && (
           isBootstrappedAdmin() || isActiveTenantMember(tenantId)
         );
-        allow list: if isVerifiedUser() && (
+        allow list: if isVerifiedUser() && isValidId(tenantId) && (isBootstrappedAdmin() || isActiveTenantMember(tenantId)) && (
           isBootstrappedAdmin() ||
           resource.data.updatedByUid == request.auth.uid ||
           request.auth.uid in resource.data.studentUids
@@ -649,7 +650,7 @@ service cloud.firestore {
           resource.data.studentUid == request.auth.uid ||
           isTenantStaff(tenantId)
         );
-        allow list: if isVerifiedUser() && (
+        allow list: if isVerifiedUser() && isValidId(tenantId) && (isBootstrappedAdmin() || isActiveTenantMember(tenantId)) && (
           isBootstrappedAdmin() ||
           resource.data.studentUid == request.auth.uid
         );
@@ -672,7 +673,7 @@ service cloud.firestore {
           resource.data.studentUid == request.auth.uid ||
           isTenantStaff(tenantId)
         );
-        allow list: if isVerifiedUser() && (
+        allow list: if isVerifiedUser() && isValidId(tenantId) && (isBootstrappedAdmin() || isActiveTenantMember(tenantId)) && (
           isBootstrappedAdmin() ||
           resource.data.studentUid == request.auth.uid
         );
@@ -734,7 +735,7 @@ service cloud.firestore {
           isTenantAdmin(tenantId) ||
           isTenantAccounts(tenantId)
         );
-        allow list: if isVerifiedUser() && (
+        allow list: if isVerifiedUser() && isValidId(tenantId) && (isBootstrappedAdmin() || isActiveTenantMember(tenantId)) && (
           isBootstrappedAdmin() ||
           resource.data.studentUid == request.auth.uid
         );
@@ -745,6 +746,7 @@ service cloud.firestore {
           isValidId(invoiceId) &&
           exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
           isValidInvoice(incoming(), tenantId, invoiceId) &&
+          incoming().type == 'DEBIT' &&
           incoming().createdAt == request.time && (
             isTenantAdmin(tenantId) ||
             isTenantAccounts(tenantId) ||
@@ -767,7 +769,7 @@ service cloud.firestore {
           isTenantAdmin(tenantId) ||
           isTenantAccounts(tenantId)
         );
-        allow list: if isVerifiedUser() && (
+        allow list: if isVerifiedUser() && isValidId(tenantId) && (isBootstrappedAdmin() || isActiveTenantMember(tenantId)) && (
           isBootstrappedAdmin() ||
           resource.data.studentUid == request.auth.uid
         );
@@ -778,6 +780,7 @@ service cloud.firestore {
           isValidId(transactionId) &&
           exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
           isValidTransaction(incoming(), tenantId, transactionId) &&
+          incoming().reconciled == false &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time && (
             isTenantAdmin(tenantId) ||
@@ -788,22 +791,8 @@ service cloud.firestore {
           );
 
         // Only Accounts or Admin can reconcile a pending transaction
-        allow update: if isVerifiedUser() &&
-          isValidId(tenantId) &&
-          isValidId(transactionId) &&
-          isValidTransaction(incoming(), tenantId, transactionId) &&
-          incoming().id == existing().id &&
-          incoming().tenantId == existing().tenantId &&
-          incoming().studentId == existing().studentId &&
-          incoming().studentUid == existing().studentUid &&
-          incoming().amount == existing().amount &&
-          incoming().referenceId == existing().referenceId &&
-          incoming().createdAt == existing().createdAt &&
-          incoming().updatedAt == request.time &&
-          existing().reconciled == false &&
-          incoming().reconciled == true &&
-          (isTenantAdmin(tenantId) || isTenantAccounts(tenantId)) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['reconciled', 'updatedAt']);
+        // Client-side reconciliation is disabled; a trusted payment backend must verify provider callbacks.
+        allow update: if false;
 
         allow delete: if false;
       }
@@ -866,7 +855,7 @@ service cloud.firestore {
         allow get: if isVerifiedUser() && isValidId(tenantId) && isValidId(leaveId) && (
           resource.data.applicantUid == request.auth.uid || isTenantStaff(tenantId)
         );
-        allow list: if isVerifiedUser() && (
+        allow list: if isVerifiedUser() && isValidId(tenantId) && (isBootstrappedAdmin() || isActiveTenantMember(tenantId)) && (
           isBootstrappedAdmin() || resource.data.applicantUid == request.auth.uid
         );
 

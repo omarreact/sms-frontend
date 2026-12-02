@@ -49,3 +49,14 @@
 ## Continuation instruction
 
 Resume by finishing dependency restoration and baseline build validation. Complete the remaining required planning documents in dependency order, beginning with the master blueprint and product requirements. Validate CSV, YAML, Mermaid and SQL syntax after machine-readable artifacts are created. Never merge planning work into `master` until the owner approves the blueprint.
+
+
+## 2026-12-02 — P0 security hardening
+- Added tenant active-membership checks to tenant-scoped Firestore list operations (bootstrap admin remains the explicit platform exception).
+- Blocked client-side transaction reconciliation and require all client-created transaction records to start unreconciled.
+- Restricted client-created invoices to debit entries; credit/waiver posting requires trusted server-side processing.
+- Kept live payment submissions pending regardless of client role; changed payment persistence to be awaited before showing a receipt.
+- Removed wallet OTP/PIN collection from the demo checkout and clearly labelled the payment flow as a non-integrated demo claim.
+- Confirmed the attendance gate already rejects zero-session courses and counts missing attendance records in its denominator; existing tests cover these cases.
+- Added pull-request CI for Bun install, unit tests, and production build.
+- Validation still required in GitHub Actions; Firebase Emulator rule tests and trusted payment-provider backend remain follow-up blockers.

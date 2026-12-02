@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
-  base: "/",
+  base: process.env.GITHUB_ACTIONS ? "/sms-frontend/" : "/",
   plugins: [react(), tailwindcss()],
   build: {
     chunkSizeWarningLimit: 800,
