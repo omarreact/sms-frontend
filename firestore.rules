@@ -534,7 +534,7 @@ service cloud.firestore {
         );
         allow list: if isVerifiedUser() && isValidId(tenantId) && (isBootstrappedAdmin() || isActiveTenantMember(tenantId)) && (
           isBootstrappedAdmin() ||
-          resource.data.facultyUid == request.auth.uid
+          isActiveTenantMember(tenantId)
         );
 
         allow create: if isVerifiedUser() &&
