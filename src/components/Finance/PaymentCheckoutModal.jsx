@@ -131,7 +131,7 @@ const PaymentCheckoutModal = ({
     setStep(2);
   };
 
-  const handlePaySubmit = (e) => {
+  const handlePaySubmit = async (e) => {
     e.preventDefault();
     setError("");
 
@@ -151,12 +151,7 @@ const PaymentCheckoutModal = ({
       return;
     }
 
-    if (selectedChannel?.requiresMobile && pinOrRef.trim().length < 4) {
-      setError("Enter your 4–6 digit mobile wallet OTP / PIN to authorize.");
-      return;
-    }
-
-    const entry = processStudentPayment({
+    const entry = await processStudentPayment({
       studentId: student.id,
       amount: numAmount,
       channel,
@@ -213,7 +208,7 @@ const PaymentCheckoutModal = ({
           <div className="grid grid-cols-3 gap-2 text-[11px] font-semibold">
             {[
               { num: 1, label: "1. Channel & Amount" },
-              { num: 2, label: "2. Wallet & OTP" },
+              { num: 2, label: "2. Wallet / Reference" },
               { num: 3, label: "3. Confirmation" },
             ].map((s) => (
               <div
@@ -310,6 +305,7 @@ const PaymentCheckoutModal = ({
               />
             </div>
 
+            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Demo only: this records a payment claim for Accounts review; it does not charge an account or confirm settlement.</p>
             <div className="flex items-center justify-between pt-3 border-t border-slate-200">
               <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
                 <ShieldCheck className="w-4 h-4 text-tenant" />
@@ -335,7 +331,7 @@ const PaymentCheckoutModal = ({
           </form>
         )}
 
-        {/* Step 2: Bangladeshi Mobile Wallet & OTP / Reference Verification */}
+        {/* Step 2: Capture a payment claim. Never collect wallet PINs or OTPs. */}
         {step === 2 && (
           <form onSubmit={handlePaySubmit} className="p-5 space-y-4">
             {error && (
@@ -387,24 +383,7 @@ const PaymentCheckoutModal = ({
                     required
                   />
                 </div>
-                <div>
-                  <label
-                    htmlFor="wallet-pin"
-                    className="block text-xs font-semibold text-slate-700 mb-1"
-                  >
-                    One-Time Verification Code / Wallet PIN
-                  </label>
-                  <input
-                    id="wallet-pin"
-                    type="password"
-                    value={pinOrRef}
-                    onChange={(e) => setPinOrRef(e.target.value)}
-                    placeholder="Enter 4–6 digit OTP / PIN (e.g. 1234)"
-                    maxLength={6}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg ring-tenant"
-                    required
-                  />
-                </div>
+                <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Demo payment request only. Never enter or share your wallet PIN or OTP here. This form does not initiate a bKash, Nagad, or Rocket payment.</p></div>
               </div>
             ) : (
               <div>
