@@ -334,6 +334,71 @@ const TeacherDashboard = () => {
     URL.revokeObjectURL(url);
   };
 
+  const handleExportAttendanceCsv = () => {
+    if (!selectedCourse) return;
+    const rows = enrolledRows.map(({ student }) => {
+      const stats = computeCourseAttendancePercent(
+        courseSessions,
+        student.id,
+        tenantLeaveRequests,
+        selectedCourse.id
+      );
+      return {
+        idNumber: student.idNumber,
+        name: student.name,
+        department: student.department,
+        attended: stats.attended,
+        totalSessions: stats.total,
+        excusedLeaves: stats.excusedCount,
+        percent: `${stats.percent}%`,
+        gateStatus: !stats.hasRecordedSessions
+          ? "No Classes Recorded"
+          : stats.percent >= attendanceThreshold
+          ? "Eligible"
+          : "Shortage",
+      };
+    });
+    const csv = exportRowsToCsv(
+      ["idNumber", "name", "department", "attended", "totalSessions", "excusedLeaves", "percent", "gateStatus"],
+      rows
+    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${selectedCourse.courseCode.toLowerCase()}-attendance.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportMarksCsv = () => {
+    if (!selectedCourse) return;
+    const rows = enrolledRows.map(({ enr, student }) => {
+      const total = calculateTotalMarks(enr.marks);
+      const grade = getGradeForMarks(total, activeTenant.gradingScale);
+      return {
+        idNumber: student.idNumber,
+        name: student.name,
+        courseCode: selectedCourse.courseCode,
+        status: enr.status || "Graded",
+        totalMarks: enr.status === "W" || enr.status === "I" ? enr.status : total,
+        letterGrade: enr.status === "W" || enr.status === "I" ? enr.status : grade.letter,
+        gradePoint: enr.status === "W" || enr.status === "I" ? "0.00" : grade.point.toFixed(2),
+      };
+    });
+    const csv = exportRowsToCsv(
+      ["idNumber", "name", "courseCode", "status", "totalMarks", "letterGrade", "gradePoint"],
+      rows
+    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${selectedCourse.courseCode.toLowerCase()}-marks.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <ERPShell navItems={teacherNav} activeTab={activeTab} onTabChange={setActiveTab}>
       <div className="space-y-6 animate-fade-up">
@@ -514,6 +579,14 @@ const TeacherDashboard = () => {
                 />
               </div>
               <div className="md:col-span-4 flex flex-wrap sm:justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportAttendanceCsv}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export CSV
+                </button>
                 <button
                   type="button"
                   onClick={handleMarkAllPresent}
@@ -727,6 +800,14 @@ const TeacherDashboard = () => {
                       </button>
                     </div>
                   )}
+                  <button
+                    type="button"
+                    onClick={handleExportMarksCsv}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Export CSV
+                  </button>
                   {invalidCell && (
                     <span className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 px-3 py-1 rounded-full">
                       <AlertTriangle className="w-3.5 h-3.5" />

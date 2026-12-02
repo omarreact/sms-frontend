@@ -142,6 +142,13 @@ export const ERPStoreProvider = ({ children }) => {
 
       if (cancelled) return;
 
+      const handleListenerFallback = (err, opType, path) => {
+        if (cancelled) return;
+        console.warn(`[Firestore ${opType} @ ${path}] Falling back to Local Workspace:`, err?.message || err);
+        setFirestoreLoading(false);
+        toggleSandboxMode(true);
+      };
+
       // 1. Tenant Document
       unsubscribers.push(
         onSnapshot(
@@ -154,7 +161,7 @@ export const ERPStoreProvider = ({ children }) => {
             }
             setFirestoreLoading(false);
           },
-          (err) => handleFirestoreError(err, OperationType.GET, tenantPath)
+          (err) => handleListenerFallback(err, OperationType.GET, tenantPath)
         )
       );
 
@@ -168,7 +175,7 @@ export const ERPStoreProvider = ({ children }) => {
             const docs = snap.docs.map((d) => d.data());
             setter(transform ? transform(docs) : docs);
           },
-          (err) => handleFirestoreError(err, OperationType.LIST, path)
+          (err) => handleListenerFallback(err, OperationType.LIST, path)
         );
         unsubscribers.push(unsub);
       };
@@ -284,7 +291,7 @@ export const ERPStoreProvider = ({ children }) => {
       cancelled = true;
       unsubscribers.forEach((u) => u());
     };
-  }, [sandboxMode, activeTenantId, currentUser, isBootstrappedAdmin]);
+  }, [sandboxMode, activeTenantId, currentUser, isBootstrappedAdmin, toggleSandboxMode]);
 
   // Derived Tenant-Scoped Collections (Sandbox vs Firebase Live)
   const activeTenant = useMemo(() => {
@@ -1961,6 +1968,7 @@ export const ERPStoreProvider = ({ children }) => {
       obeThreshold: 60,
       departments: departments.length ? departments : ["General"],
       campusAddress: clampString(form.campusAddress || "Dhaka, Bangladesh", 240),
+      districtUpazila: clampString(form.districtUpazila || "", 120),
       accentHex: form.accentHex || palette.accentHex,
       accentHoverHex: palette.accentHoverHex,
       tintBg: palette.tintBg,
@@ -2084,6 +2092,7 @@ export const ERPStoreProvider = ({ children }) => {
       boardOrAuthority: clampString(updates.boardOrAuthority ?? activeTenant.boardOrAuthority ?? "", 120),
       activeTerm: clampString(updates.activeTerm ?? activeTenant.activeTerm, 80),
       campusAddress: clampString(updates.campusAddress ?? activeTenant.campusAddress ?? "", 240),
+      districtUpazila: clampString(updates.districtUpazila ?? activeTenant.districtUpazila ?? "", 120),
       attendanceThreshold: Math.max(40, Math.min(100, Number(updates.attendanceThreshold ?? activeTenant.attendanceThreshold ?? 75))),
       retakePolicy: ["best_attempt", "latest_attempt", "average_attempt"].includes(updates.retakePolicy)
         ? updates.retakePolicy

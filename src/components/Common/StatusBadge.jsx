@@ -1,4 +1,6 @@
 import React from "react";
+import { useUI } from "../../contexts/UIContext";
+import { t } from "../../utils/i18n";
 
 const STATUS_CONFIG = {
   Cleared: {
@@ -155,7 +157,10 @@ const STATUS_CONFIG = {
 };
 
 const StatusBadge = ({ status, label }) => {
-  const text = label || status;
+  const { language } = useUI();
+  const translatedStatus =
+    language === "bn" ? t("bn", `statuses.${status}`, status) : status;
+  const text = label || translatedStatus;
   const cfg = STATUS_CONFIG[status] || {
     badge: "bg-slate-100 text-slate-700 border-slate-200",
     dot: "bg-slate-500",

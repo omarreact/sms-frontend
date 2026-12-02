@@ -173,13 +173,13 @@ export const PrintableAdmitCard = ({
         <div className="relative z-10 flex flex-col sm:flex-row items-start justify-between gap-5">
           <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
             <div>
-              <span className="block text-slate-500">Examinee Name</span>
+              <span className="block text-slate-500">{t(language, "docs.examineeName")}</span>
               <span className="text-sm font-bold text-slate-900">
                 {student.name}
               </span>
             </div>
             <div>
-              <span className="block text-slate-500">Student ID</span>
+              <span className="block text-slate-500">{t(language, "docs.studentId")}</span>
               <span className="font-mono font-bold text-slate-900 tabular-nums">
                 {student.idNumber}
               </span>
@@ -195,14 +195,14 @@ export const PrintableAdmitCard = ({
               <span className="text-slate-900">{student.semesterLevel}</span>
             </div>
             <div>
-              <span className="block text-slate-500">Financial Clearance</span>
+              <span className="block text-slate-500">{t(language, "docs.financialClearance")}</span>
               <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Cleared (৳0 Due)
+                {t(language, "statuses.Cleared")} (৳0)
               </span>
             </div>
             <div>
-              <span className="block text-slate-500">Exam Seat / Roll</span>
+              <span className="block text-slate-500">{t(language, "docs.examSeatRoll")}</span>
               <span className="font-mono font-semibold text-slate-900 tabular-nums">
                 {student.idNumber.slice(-4)}-{tenant.shortCode}
               </span>
@@ -351,11 +351,11 @@ export const PrintableTranscript = ({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2 grid grid-cols-2 gap-3 text-xs bg-slate-50 border border-slate-200 p-4 rounded-lg">
             <div>
-              <span className="block text-slate-500">Student Name</span>
+              <span className="block text-slate-500">{t(language, "docs.studentName")}</span>
               <span className="font-bold text-slate-900">{student.name}</span>
             </div>
             <div>
-              <span className="block text-slate-500">ID Number</span>
+              <span className="block text-slate-500">{t(language, "docs.studentId")}</span>
               <span className="font-mono font-bold text-slate-900 tabular-nums">
                 {student.idNumber}
               </span>
@@ -473,12 +473,19 @@ export const PrintableTranscript = ({
 
         <div className="flex flex-wrap items-end justify-between gap-4 pt-8 text-xs text-slate-700">
           {tenant.mode !== "University" && (
-            <p className="border-t border-slate-500 pt-1.5 w-44 text-center">
-              Guardian / Parent Signature
-            </p>
+            <>
+              <p className="border-t border-slate-500 pt-1.5 w-40 text-center">
+                {t(language, "docs.classTeacherSign")}
+              </p>
+              <p className="border-t border-slate-500 pt-1.5 w-44 text-center">
+                {t(language, "docs.guardianSign")}
+              </p>
+            </>
           )}
           <p className="border-t border-slate-500 pt-1.5 w-48 text-center">
-            {tenant.mode === "University" ? "Registrar / Controller" : "Head Teacher / Principal"}
+            {tenant.mode === "University"
+              ? t(language, "docs.registrarSign")
+              : t(language, "docs.headPrincipalSign")}
           </p>
         </div>
       </div>
@@ -536,14 +543,14 @@ const ReceiptSlip = ({
 
     <div className="grid grid-cols-2 gap-4 text-xs">
       <div>
-        <span className="block text-slate-500">Received From</span>
+        <span className="block text-slate-500">{t(language, "docs.receivedFrom")}</span>
         <span className="font-bold text-slate-900 text-sm">{student.name}</span>
         <span className="block font-mono text-slate-600 mt-0.5 tabular-nums">
           ID: {student.idNumber} · {student.department}
         </span>
       </div>
       <div className="text-right">
-        <span className="block text-slate-500">Payment Date &amp; Channel</span>
+        <span className="block text-slate-500">{t(language, "docs.paymentDateChannel")}</span>
         <span className="font-mono font-semibold text-slate-900 tabular-nums">
           {receipt.date}
         </span>
@@ -558,13 +565,13 @@ const ReceiptSlip = ({
       <thead>
         <tr className="bg-slate-100">
           <th className="border border-slate-300 px-3 py-1.5 text-left">
-            Particulars
+            {t(language, "docs.particulars")}
           </th>
           <th className="border border-slate-300 px-3 py-1.5 text-left">
-            Entry
+            {t(language, "docs.entryType")}
           </th>
           <th className="border border-slate-300 px-3 py-1.5 text-right">
-            Amount (BDT)
+            {t(language, "docs.amountBdt")}
           </th>
         </tr>
       </thead>
@@ -586,13 +593,13 @@ const ReceiptSlip = ({
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 pt-1">
       <div className="space-y-0.5">
         <p>
-          <span className="text-slate-500">In Words:</span>{" "}
+          <span className="text-slate-500">{t(language, "docs.inWords")}:</span>{" "}
           <strong className="text-slate-900">
             {numberToWordsBDT(receipt.amount)}
           </strong>
         </p>
         <p>
-          Remaining Ledger Balance:{" "}
+          {t(language, "docs.remainingBalance")}:{" "}
           <strong className="font-mono tabular-nums text-slate-900">
             {formatBDT(currentBalance)}
           </strong>
@@ -630,7 +637,7 @@ export const PrintableMoneyReceipt = ({
           <Scissors className="w-4 h-4 shrink-0" />
           <div className="flex-1 border-t border-dashed border-slate-400" />
           <span className="text-[10px] font-mono uppercase tracking-wider">
-            Cut Along Dashed Line
+            {t(language, "docs.cutHere")}
           </span>
           <div className="flex-1 border-t border-dashed border-slate-400" />
         </div>

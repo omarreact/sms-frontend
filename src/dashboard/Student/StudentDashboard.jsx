@@ -963,6 +963,47 @@ const StudentDashboard = () => {
               )}
             </div>
 
+            {activeTenant.mode === "College" && (
+              <div className="p-4 border border-indigo-200 bg-indigo-50/50 rounded-xl space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      HSC Board Form Fill-up Clearance
+                    </h3>
+                    <p className="text-xs text-slate-600">
+                      Requires &ge;{gateStatus.attendanceThreshold}% attendance, passing Test Exam (no compulsory F), and ৳0 ledger dues.
+                    </p>
+                  </div>
+                  <StatusBadge
+                    status={
+                      gateStatus.eligible && !transcript.hasUnresolvedFailure
+                        ? "Cleared"
+                        : "Blocked"
+                    }
+                    label={
+                      gateStatus.eligible && !transcript.hasUnresolvedFailure
+                        ? "Board Form Fill-up Eligible"
+                        : "Form Fill-up Hold"
+                    }
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-xs">
+                  <div className="px-3 py-2 rounded-lg bg-white border border-indigo-100 flex items-center justify-between">
+                    <span className="text-slate-600">Attendance &ge;{gateStatus.attendanceThreshold}%</span>
+                    <StatusBadge status={gateStatus.attendancePassed ? "Cleared" : "Blocked"} />
+                  </div>
+                  <div className="px-3 py-2 rounded-lg bg-white border border-indigo-100 flex items-center justify-between">
+                    <span className="text-slate-600">Test Exam Passed</span>
+                    <StatusBadge status={!transcript.hasUnresolvedFailure ? "Cleared" : "Blocked"} />
+                  </div>
+                  <div className="px-3 py-2 rounded-lg bg-white border border-indigo-100 flex items-center justify-between">
+                    <span className="text-slate-600">Board &amp; Session Fees</span>
+                    <StatusBadge status={gateStatus.financePassed ? "Cleared" : "Blocked"} />
+                  </div>
+                </div>
+              </div>
+            )}
+
             {gateStatus.eligible ? (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-tenant-tint border border-tenant-soft rounded-xl">
                 <div className="text-xs text-slate-800">

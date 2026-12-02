@@ -26,6 +26,22 @@ const PORTAL_ICONS = {
 
 const BUILTIN_IDS = new Set(["dmu", "gmhs", "umsc"]);
 
+const BD_BOARDS = [
+  "Dhaka Education Board (NCTB)",
+  "Rajshahi Education Board (NCTB)",
+  "Chattogram Education Board (NCTB)",
+  "Cumilla Education Board (NCTB)",
+  "Jashore Education Board (NCTB)",
+  "Sylhet Education Board (NCTB)",
+  "Barishal Education Board (NCTB)",
+  "Dinajpur Education Board (NCTB)",
+  "Mymensingh Education Board (NCTB)",
+  "Bangladesh Madrasah Education Board",
+  "Bangladesh Technical Education Board",
+  "National University (NU Bangladesh)",
+  "University Grants Commission (UGC Bangladesh)",
+];
+
 const GatewayHome = () => {
   const navigate = useNavigate();
   const { allTenants = [], switchTenant, createCustomInstitution } = useERPStore();
@@ -42,6 +58,7 @@ const GatewayHome = () => {
     boardOrAuthority: "Dhaka Education Board (NCTB)",
     activeTerm: "Annual Session 2026",
     campusAddress: "",
+    districtUpazila: "",
     departments: "Class 6, Class 7, Class 8, Class 9, Class 10",
     adminName: "",
   });
@@ -451,6 +468,41 @@ const GatewayHome = () => {
                     }
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                     required
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Board / UGC Affiliation
+                  </label>
+                  <select
+                    value={instForm.boardOrAuthority}
+                    onChange={(e) =>
+                      setInstForm({ ...instForm, boardOrAuthority: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                  >
+                    {BD_BOARDS.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    District / Upazila
+                  </label>
+                  <input
+                    type="text"
+                    value={instForm.districtUpazila}
+                    onChange={(e) =>
+                      setInstForm({ ...instForm, districtUpazila: e.target.value })
+                    }
+                    placeholder="e.g. Rajshahi Sadar, Rajshahi"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                   />
                 </div>
               </div>

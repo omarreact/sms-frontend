@@ -710,9 +710,9 @@ const ERPShell = ({ navItems = [], activeTab, onTabChange, children }) => {
               title={
                 sandboxMode
                   ? isFirebaseEnvConfigured
-                    ? "Demo Sandbox Mode active. Click to switch to Firebase Live Mode."
-                    : "VITE_FIREBASE_* env vars not set — running in Demo Sandbox Mode. Click to open Firebase Auth gateway."
-                  : "Connected to Firebase Auth & Cloud Firestore (/tenants/{tenantId}/...)."
+                    ? "Local Workspace active (persisted offline). Click to switch to Cloud Synced Firebase Mode."
+                    : "VITE_FIREBASE_* env vars not set — running in Local Workspace mode. Click to open Cloud Auth gateway."
+                  : "Cloud Synced with Firebase Auth & Firestore (/tenants/{tenantId}/...)."
               }
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 sandboxMode

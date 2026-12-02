@@ -41,6 +41,7 @@ import { useERPStore } from "../../contexts/ERPStoreContext";
 import {
   ATTENDANCE_THRESHOLD,
   computeCourseAttendancePercent,
+  evaluateAdmitCardEligibility,
 } from "../../utils/examGatekeeper";
 import { computeTabulationSheet } from "../../utils/academicEngine";
 import { formatBDT } from "../../utils/accountingEngine";
@@ -74,6 +75,7 @@ const AdminDashboard = () => {
 
   const [activeTab, setActiveTab] = useState("overview");
   const [tabulationDeptFilter, setTabulationDeptFilter] = useState("all");
+  const [tabulationSubView, setTabulationSubView] = useState("tabulation");
 
   const attendanceThreshold =
     Number(activeTenant?.attendanceThreshold) || ATTENDANCE_THRESHOLD;
@@ -177,6 +179,53 @@ const AdminDashboard = () => {
     tenantCourses,
     activeTenant.gradingScale,
     tabulationDeptFilter,
+  ]);
+
+  const seatPlanRows = useMemo(() => {
+    const students = tenantUsers
+      .filter(
+        (u) =>
+          u.role === "student" &&
+          (tabulationDeptFilter === "all" || u.department === tabulationDeptFilter)
+      )
+      .sort((a, b) => String(a.idNumber).localeCompare(String(b.idNumber)));
+
+    return students.map((student, idx) => {
+      const roomNum = Math.floor(idx / 30) + 1;
+      const hall = activeTenant.mode === "University" ? `Academic Building Hall ${roomNum}` : `Exam Room ${100 + roomNum}`;
+      const seatNo = `${activeTenant.shortCode}-R${roomNum}-${String((idx % 30) + 1).padStart(2, "0")}`;
+      const gate = evaluateAdmitCardEligibility({
+        studentId: student.id,
+        enrollments: tenantEnrollments,
+        courses: tenantCourses,
+        attendanceSessions: tenantAttendanceSessions,
+        attendanceWaivers: tenantWaivers,
+        ledgerEntries: tenantLedger,
+        attendanceThreshold,
+        approvedLeaves: tenantLeaveRequests,
+      });
+      return {
+        studentId: student.id,
+        idNumber: student.idNumber,
+        name: student.name,
+        department: student.department,
+        hall,
+        seatNo,
+        admitCleared: gate.eligible,
+      };
+    });
+  }, [
+    tenantUsers,
+    tabulationDeptFilter,
+    activeTenant.mode,
+    activeTenant.shortCode,
+    tenantEnrollments,
+    tenantCourses,
+    tenantAttendanceSessions,
+    tenantWaivers,
+    tenantLedger,
+    attendanceThreshold,
+    tenantLeaveRequests,
   ]);
 
   const handleExportOverviewCsv = () => {
@@ -596,6 +645,30 @@ const AdminDashboard = () => {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 no-print">
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setTabulationSubView("tabulation")}
+                  className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                    tabulationSubView === "tabulation"
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-600"
+                  }`}
+                >
+                  Tabulation &amp; Merit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTabulationSubView("seat_plan")}
+                  className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                    tabulationSubView === "seat_plan"
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-600"
+                  }`}
+                >
+                  Exam Seat Plan
+                </button>
+              </div>
               <select
                 aria-label={`Filter tabulation by ${vocab.unitLabel}`}
                 value={tabulationDeptFilter}
@@ -627,6 +700,52 @@ const AdminDashboard = () => {
               </button>
             </div>
           </div>
+
+          {tabulationSubView === "seat_plan" ? (
+            <div className="erp-card overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                    <tr>
+                      <th className="px-4 py-2.5">Seat Code</th>
+                      <th className="px-4 py-2.5">Hall / Room</th>
+                      <th className="px-4 py-2.5">Student ID</th>
+                      <th className="px-4 py-2.5">Student Name</th>
+                      <th className="px-4 py-2.5">{vocab.unitLabel}</th>
+                      <th className="px-4 py-2.5">Admit Gate</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {seatPlanRows.map((seat) => (
+                      <tr key={seat.studentId} className="hover:bg-slate-50">
+                        <td className="px-4 py-2.5 font-mono text-xs font-bold text-tenant tabular-nums">
+                          {seat.seatNo}
+                        </td>
+                        <td className="px-4 py-2.5 text-xs font-medium text-slate-800">
+                          {seat.hall}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-xs text-slate-600 tabular-nums">
+                          {seat.idNumber}
+                        </td>
+                        <td className="px-4 py-2.5 font-medium text-slate-900">
+                          {seat.name}
+                        </td>
+                        <td className="px-4 py-2.5 text-xs text-slate-700">
+                          {seat.department}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <StatusBadge
+                            status={seat.admitCleared ? "Cleared" : "Blocked"}
+                            label={seat.admitCleared ? "Admit Cleared" : "Gate Blocked"}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
 
           <div className="erp-card overflow-hidden">
             <div className="overflow-x-auto">
@@ -700,6 +819,7 @@ const AdminDashboard = () => {
               </table>
             </div>
           </div>
+          )}
         </div>
       )}
       {activeTab === "users" && <UserList />}

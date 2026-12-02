@@ -26,6 +26,26 @@ const STAGES = [
   "Approved & Enrolled",
 ];
 
+const computeAdmissionMerit = (app, mode) => {
+  const ssc = Number(app.sscGpa || 0);
+  const hsc = Number(app.hscGpa || 0);
+  const test = app.testScore !== null && app.testScore !== undefined ? Number(app.testScore) : null;
+
+  if (mode === "University") {
+    const gpaPoints = ssc * 4 + hsc * 6; // out of 50
+    const score = test !== null ? gpaPoints + test * 0.5 : gpaPoints;
+    return Number(score.toFixed(1));
+  }
+  if (mode === "College") {
+    // SSC GPA weighted out of 100 (or blended with admission test if recorded)
+    const sscOutOf100 = ssc * 20;
+    const score = test !== null ? sscOutOf100 * 0.6 + test * 0.4 : sscOutOf100;
+    return Number(score.toFixed(1));
+  }
+  const base = ssc * 10;
+  return Number((test !== null ? base * 0.4 + test * 0.6 : base).toFixed(1));
+};
+
 const AdmissionPipeline = () => {
   const {
     activeTenant,
@@ -53,9 +73,23 @@ const AdmissionPipeline = () => {
     hscGpa: activeTenant.mode === "University" ? 5.0 : null,
   });
 
+  const enrichedAdmissions = useMemo(() => {
+    const withMerit = tenantAdmissions.map((app) => ({
+      ...app,
+      meritScore: computeAdmissionMerit(app, activeTenant.mode),
+    }));
+    const sortedIds = [...withMerit]
+      .sort((a, b) => b.meritScore - a.meritScore)
+      .map((a) => a.id);
+    return withMerit.map((app) => ({
+      ...app,
+      meritRank: sortedIds.indexOf(app.id) + 1,
+    }));
+  }, [tenantAdmissions, activeTenant.mode]);
+
   const filteredAdmissions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return tenantAdmissions.filter((app) => {
+    return enrichedAdmissions.filter((app) => {
       const matchesQ =
         !q ||
         app.applicantName.toLowerCase().includes(q) ||
@@ -66,11 +100,11 @@ const AdmissionPipeline = () => {
         stageFilter === "all" || app.stage === stageFilter;
       return matchesQ && matchesStage;
     });
-  }, [tenantAdmissions, searchQuery, stageFilter]);
+  }, [enrichedAdmissions, searchQuery, stageFilter]);
 
   const selectedApplicant = useMemo(
-    () => tenantAdmissions.find((a) => a.id === selectedApplicantId) || null,
-    [tenantAdmissions, selectedApplicantId]
+    () => enrichedAdmissions.find((a) => a.id === selectedApplicantId) || null,
+    [enrichedAdmissions, selectedApplicantId]
   );
 
   const openDossier = (app) => {
@@ -284,15 +318,9 @@ const AdmissionPipeline = () => {
                               ? ` · HSC ${Number(app.hscGpa).toFixed(2)}`
                               : ""}
                           </span>
-                          {app.testScore !== null ? (
-                            <span className="font-mono font-semibold tabular-nums text-tenant">
-                              {app.testScore}/100
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-slate-400">
-                              Open dossier →
-                            </span>
-                          )}
+                          <span className="font-mono font-semibold tabular-nums text-tenant">
+                            Merit #{app.meritRank} ({app.meritScore})
+                          </span>
                         </div>
 
                         {app.enrolledStudentId && (
@@ -318,7 +346,7 @@ const AdmissionPipeline = () => {
                   <th className="px-4 py-3">Applicant</th>
                   <th className="px-4 py-3">{vocab.unitLabel}</th>
                   <th className="px-4 py-3 text-right">SSC / Prior GPA</th>
-                  <th className="px-4 py-3 text-right">Test Score</th>
+                  <th className="px-4 py-3 text-right">Merit Score</th>
                   <th className="px-4 py-3">Pipeline Stage</th>
                   <th className="px-4 py-3 text-right">Workflow Action</th>
                 </tr>
@@ -357,8 +385,9 @@ const AdmissionPipeline = () => {
                           ? ` / HSC ${Number(app.hscGpa).toFixed(2)}`
                           : ""}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-xs font-semibold text-slate-800">
-                        {app.testScore !== null ? `${app.testScore}/100` : "—"}
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-xs font-semibold text-tenant">
+                        #{app.meritRank} · {app.meritScore}
+                        {app.testScore !== null ? ` (Test ${app.testScore})` : ""}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <StatusBadge status={app.stage} />

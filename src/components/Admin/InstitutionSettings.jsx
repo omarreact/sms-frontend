@@ -47,6 +47,7 @@ const InstitutionSettings = () => {
     boardOrAuthority: activeTenant.boardOrAuthority || activeTenant.regulatoryBody || "",
     activeTerm: activeTenant.activeTerm || "",
     campusAddress: activeTenant.campusAddress || "",
+    districtUpazila: activeTenant.districtUpazila || "",
     departmentsText: (activeTenant.departments || []).join(", "),
     shiftsText: (activeTenant.shifts || []).join(", "),
     attendanceThreshold: Number(activeTenant.attendanceThreshold || 75),
@@ -64,6 +65,7 @@ const InstitutionSettings = () => {
       boardOrAuthority: activeTenant.boardOrAuthority || activeTenant.regulatoryBody || "",
       activeTerm: activeTenant.activeTerm || "",
       campusAddress: activeTenant.campusAddress || "",
+      districtUpazila: activeTenant.districtUpazila || "",
       departmentsText: (activeTenant.departments || []).join(", "),
       shiftsText: (activeTenant.shifts || []).join(", "),
       attendanceThreshold: Number(activeTenant.attendanceThreshold || 75),
@@ -127,6 +129,7 @@ const InstitutionSettings = () => {
       boardOrAuthority: form.boardOrAuthority,
       activeTerm: form.activeTerm,
       campusAddress: form.campusAddress,
+      districtUpazila: form.districtUpazila,
       departments: departments.length ? departments : activeTenant.departments,
       shifts,
       attendanceThreshold: Number(form.attendanceThreshold),
@@ -425,19 +428,35 @@ const InstitutionSettings = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
               Board / Regulatory Authority
             </label>
             <input
               type="text"
+              list="bd-boards-list"
               value={form.boardOrAuthority}
               onChange={(e) =>
                 setForm({ ...form, boardOrAuthority: e.target.value })
               }
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg ring-tenant"
             />
+            <datalist id="bd-boards-list">
+              <option value="Dhaka Education Board (NCTB)" />
+              <option value="Rajshahi Education Board (NCTB)" />
+              <option value="Chattogram Education Board (NCTB)" />
+              <option value="Cumilla Education Board (NCTB)" />
+              <option value="Jashore Education Board (NCTB)" />
+              <option value="Sylhet Education Board (NCTB)" />
+              <option value="Barishal Education Board (NCTB)" />
+              <option value="Dinajpur Education Board (NCTB)" />
+              <option value="Mymensingh Education Board (NCTB)" />
+              <option value="Bangladesh Madrasah Education Board" />
+              <option value="Bangladesh Technical Education Board" />
+              <option value="National University (NU)" />
+              <option value="University Grants Commission (UGC Bangladesh)" />
+            </datalist>
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -449,6 +468,20 @@ const InstitutionSettings = () => {
               onChange={(e) => setForm({ ...form, activeTerm: e.target.value })}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg ring-tenant"
               required
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              District / Upazila
+            </label>
+            <input
+              type="text"
+              value={form.districtUpazila}
+              onChange={(e) =>
+                setForm({ ...form, districtUpazila: e.target.value })
+              }
+              placeholder="e.g. Uttara, Dhaka"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg ring-tenant"
             />
           </div>
           <div>
