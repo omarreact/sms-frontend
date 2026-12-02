@@ -6,13 +6,17 @@ import { getStorage } from "firebase/storage"; // Import Firebase Storage
 
 // Your web app's Firebase configuration
 const firebaseConfig = {
-  apiKey: "AIzaSyBUAzIwvK5maPDGb0ueUpCPrEADCBQ1DNo",
-  authDomain: "student-management-syste-82f29.firebaseapp.com",
-  projectId: "student-management-syste-82f29",
-  storageBucket: "student-management-syste-82f29.firebasestorage.app",
-  messagingSenderId: "901870118888",
-  appId: "1:901870118888:web:54664950f9f3198e4b265d",
-  measurementId: "G-SSLGQPKC45",
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "demo-api-key",
+  authDomain:
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "demo-project.firebaseapp.com",
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "demo-project",
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || "demo-project.appspot.com",
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "000000000000",
+  appId:
+    import.meta.env.VITE_FIREBASE_APP_ID || "1:000000000000:web:000000000000",
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || "",
 };
 
 // Initialize Firebase
